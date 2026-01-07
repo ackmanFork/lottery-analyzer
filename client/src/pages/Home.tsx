@@ -33,7 +33,10 @@ export default function Home() {
           {/* 左侧主要内容 */}
           <div className="col-span-12 lg:col-span-7 space-y-12">
             <div>
-              <div className="w-12 h-12 bg-primary mb-6"></div>
+              {/* 美观的$图标 */}
+              <div className="w-16 h-16 bg-primary mb-6 flex items-center justify-center">
+                <span className="text-2xl font-bold text-primary-foreground">$</span>
+              </div>
               <h2 className="text-5xl font-bold mb-6 leading-tight">
                 精准分析
                 <br />
