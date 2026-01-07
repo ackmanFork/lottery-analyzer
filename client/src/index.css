@@ -43,39 +43,49 @@
 }
 
 :root {
-  --primary: var(--color-blue-700);
-  --primary-foreground: var(--color-blue-50);
-  --sidebar-primary: var(--color-blue-600);
-  --sidebar-primary-foreground: var(--color-blue-50);
-  --chart-1: var(--color-blue-300);
-  --chart-2: var(--color-blue-500);
-  --chart-3: var(--color-blue-600);
-  --chart-4: var(--color-blue-700);
-  --chart-5: var(--color-blue-800);
-  --radius: 0.65rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.235 0.015 65);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.235 0.015 65);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.235 0.015 65);
-  --secondary: oklch(0.98 0.001 286.375);
-  --secondary-foreground: oklch(0.4 0.015 65);
-  --muted: oklch(0.967 0.001 286.375);
-  --muted-foreground: oklch(0.552 0.016 285.938);
-  --accent: oklch(0.967 0.001 286.375);
-  --accent-foreground: oklch(0.141 0.005 285.823);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(0.92 0.004 286.32);
-  --input: oklch(0.92 0.004 286.32);
-  --ring: oklch(0.623 0.214 259.815);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.235 0.015 65);
-  --sidebar-accent: oklch(0.967 0.001 286.375);
-  --sidebar-accent-foreground: oklch(0.141 0.005 285.823);
-  --sidebar-border: oklch(0.92 0.004 286.32);
-  --sidebar-ring: oklch(0.623 0.214 259.815);
+  /* 国际字体排印风格：纯白画布 + 黑色文字 + 红色强调 */
+  --radius: 0; /* 无圆角 */
+  --background: oklch(100% 0 0); /* 纯白 */
+  --foreground: oklch(20% 0 0); /* 深黑 */
+  --card: oklch(100% 0 0);
+  --card-foreground: oklch(20% 0 0);
+  --popover: oklch(100% 0 0);
+  --popover-foreground: oklch(20% 0 0);
+  
+  /* 红色强调色 */
+  --primary: oklch(55% 0.22 25); /* 鲜艳红色 */
+  --primary-foreground: oklch(100% 0 0);
+  
+  --secondary: oklch(96% 0 0); /* 浅灰背景 */
+  --secondary-foreground: oklch(20% 0 0);
+  --muted: oklch(96% 0 0);
+  --muted-foreground: oklch(50% 0 0);
+  --accent: oklch(96% 0 0);
+  --accent-foreground: oklch(20% 0 0);
+  
+  --destructive: oklch(55% 0.22 25);
+  --destructive-foreground: oklch(100% 0 0);
+  
+  /* 细黑分割线 */
+  --border: oklch(85% 0 0);
+  --input: oklch(85% 0 0);
+  --ring: oklch(55% 0.22 25);
+  
+  /* 图表颜色：红色系 */
+  --chart-1: oklch(65% 0.18 25);
+  --chart-2: oklch(55% 0.22 25);
+  --chart-3: oklch(45% 0.20 25);
+  --chart-4: oklch(35% 0.15 25);
+  --chart-5: oklch(25% 0.10 25);
+  
+  --sidebar: oklch(100% 0 0);
+  --sidebar-foreground: oklch(20% 0 0);
+  --sidebar-primary: oklch(55% 0.22 25);
+  --sidebar-primary-foreground: oklch(100% 0 0);
+  --sidebar-accent: oklch(96% 0 0);
+  --sidebar-accent-foreground: oklch(20% 0 0);
+  --sidebar-border: oklch(85% 0 0);
+  --sidebar-ring: oklch(55% 0.22 25);
 }
 
 .dark {
@@ -119,6 +129,16 @@
   }
   body {
     @apply bg-background text-foreground;
+    /* 国际字体排印风格：无衬线字体 */
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    letter-spacing: -0.01em;
+    font-feature-settings: "rlig" 1, "calt" 1;
+    font-synthesis-weight: none;
+    text-rendering: optimizeLegibility;
+  }
+  h1, h2, h3, h4, h5, h6 {
+    font-weight: 700;
+    letter-spacing: -0.02em;
   }
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]),

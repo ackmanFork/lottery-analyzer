@@ -1,6 +1,6 @@
-import { eq } from "drizzle-orm";
+import { eq, desc, asc, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { InsertUser, users } from "../drizzle/schema";
+import { InsertUser, users, lotteryDraws, InsertLotteryDraw, LotteryDraw } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -89,4 +89,123 @@ export async function getUserByOpenId(openId: string) {
   return result.length > 0 ? result[0] : undefined;
 }
 
-// TODO: add feature queries here as your schema grows.
+// ========== 双色球数据查询函数 ==========
+
+/**
+ * 创建开奖记录
+ */
+export async function createLotteryDraw(draw: InsertLotteryDraw): Promise<LotteryDraw> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  const result = await db.insert(lotteryDraws).values(draw);
+  const insertedId = Number(result[0].insertId);
+  
+  const inserted = await db.select().from(lotteryDraws).where(eq(lotteryDraws.id, insertedId)).limit(1);
+  return inserted[0]!;
+}
+
+/**
+ * 获取所有开奖记录（按日期降序）
+ */
+export async function getAllLotteryDraws(sortBy: 'date' | 'number' = 'date', order: 'asc' | 'desc' = 'desc') {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  const orderFn = order === 'desc' ? desc : asc;
+  const orderColumn = sortBy === 'date' ? lotteryDraws.drawDate : lotteryDraws.drawNumber;
+  
+  return db.select().from(lotteryDraws).orderBy(orderFn(orderColumn));
+}
+
+/**
+ * 根据ID获取开奖记录
+ */
+export async function getLotteryDrawById(id: number) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  const result = await db.select().from(lotteryDraws).where(eq(lotteryDraws.id, id)).limit(1);
+  return result[0];
+}
+
+/**
+ * 更新开奖记录
+ */
+export async function updateLotteryDraw(id: number, draw: Partial<InsertLotteryDraw>): Promise<LotteryDraw> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  await db.update(lotteryDraws).set(draw).where(eq(lotteryDraws.id, id));
+  
+  const updated = await db.select().from(lotteryDraws).where(eq(lotteryDraws.id, id)).limit(1);
+  return updated[0]!;
+}
+
+/**
+ * 删除开奖记录
+ */
+export async function deleteLotteryDraw(id: number): Promise<void> {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  await db.delete(lotteryDraws).where(eq(lotteryDraws.id, id));
+}
+
+/**
+ * 统计红球出现频率
+ */
+export async function getRedBallFrequency() {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  const draws = await db.select().from(lotteryDraws);
+  const frequency: Record<number, number> = {};
+  
+  // 初始化1-33的频率为0
+  for (let i = 1; i <= 33; i++) {
+    frequency[i] = 0;
+  }
+  
+  // 统计每个红球的出现次数
+  draws.forEach(draw => {
+    [draw.red1, draw.red2, draw.red3, draw.red4, draw.red5, draw.red6].forEach(num => {
+      frequency[num] = (frequency[num] || 0) + 1;
+    });
+  });
+  
+  return frequency;
+}
+
+/**
+ * 统计蓝球出现频率
+ */
+export async function getBlueBallFrequency() {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  const draws = await db.select().from(lotteryDraws);
+  const frequency: Record<number, number> = {};
+  
+  // 初始化1-16的频率为0
+  for (let i = 1; i <= 16; i++) {
+    frequency[i] = 0;
+  }
+  
+  // 统计蓝球的出现次数
+  draws.forEach(draw => {
+    frequency[draw.blue] = (frequency[draw.blue] || 0) + 1;
+  });
+  
+  return frequency;
+}
+
+/**
+ * 获取号码走势数据（最近N期）
+ */
+export async function getNumberTrend(limit: number = 30) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+  
+  return db.select().from(lotteryDraws).orderBy(desc(lotteryDraws.drawDate)).limit(limit);
+}
