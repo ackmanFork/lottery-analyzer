@@ -2,16 +2,9 @@ import { int, mysqlEnum, mysqlTable, text, timestamp, varchar, date } from "driz
 
 /**
  * Core user table backing auth flow.
- * Extend this file with additional tables as your product grows.
- * Columns use camelCase to match both database fields and generated types.
  */
 export const users = mysqlTable("users", {
-  /**
-   * Surrogate primary key. Auto-incremented numeric value managed by the database.
-   * Use this for relations between tables.
-   */
   id: int("id").autoincrement().primaryKey(),
-  /** Manus OAuth identifier (openId) returned from the OAuth callback. Unique per user. */
   openId: varchar("openId", { length: 64 }).notNull().unique(),
   name: text("name"),
   email: varchar("email", { length: 320 }),
@@ -27,7 +20,12 @@ export type InsertUser = typeof users.$inferInsert;
 
 /**
  * 双色球开奖记录表
- * 存储每期开奖的完整信息
+ *
+ * 数据约束（应用层保证）：
+ * - red1~red6: 范围 1-33，6个互不相同，按升序存储
+ * - blue: 范围 1-16
+ * - drawNumber: 5-7位数字字符串，唯一
+ * - drawDate: 合法日期
  */
 export const lotteryDraws = mysqlTable("lottery_draws", {
   id: int("id").autoincrement().primaryKey(),
@@ -35,23 +33,21 @@ export const lotteryDraws = mysqlTable("lottery_draws", {
   drawNumber: varchar("drawNumber", { length: 20 }).notNull().unique(),
   /** 开奖日期 */
   drawDate: date("drawDate").notNull(),
-  /** 红球1（1-33） */
+  /** 红球1（1-33，升序排列中最小） */
   red1: int("red1").notNull(),
-  /** 红球2（1-33） */
+  /** 红球2 */
   red2: int("red2").notNull(),
-  /** 红球3（1-33） */
+  /** 红球3 */
   red3: int("red3").notNull(),
-  /** 红球4（1-33） */
+  /** 红球4 */
   red4: int("red4").notNull(),
-  /** 红球5（1-33） */
+  /** 红球5 */
   red5: int("red5").notNull(),
-  /** 红球6（1-33） */
+  /** 红球6（升序排列中最大） */
   red6: int("red6").notNull(),
   /** 蓝球（1-16） */
   blue: int("blue").notNull(),
-  /** 创建时间 */
   createdAt: timestamp("createdAt").defaultNow().notNull(),
-  /** 更新时间 */
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
 

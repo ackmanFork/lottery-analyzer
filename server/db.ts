@@ -1,11 +1,11 @@
-import { eq, desc, asc, sql } from "drizzle-orm";
+import { eq, desc, asc, sql, and, count } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import { InsertUser, users, lotteryDraws, InsertLotteryDraw, LotteryDraw } from "../drizzle/schema";
-import { ENV } from './_core/env';
+import { ENV } from "./_core/env";
 
 let _db: ReturnType<typeof drizzle> | null = null;
 
-// Lazily create the drizzle instance so local tooling can run without a DB.
+/** 延迟创建数据库连接 */
 export async function getDb() {
   if (!_db && process.env.DATABASE_URL) {
     try {
@@ -17,6 +17,8 @@ export async function getDb() {
   }
   return _db;
 }
+
+// ========== 用户相关 ==========
 
 export async function upsertUser(user: InsertUser): Promise<void> {
   if (!user.openId) {
@@ -30,9 +32,7 @@ export async function upsertUser(user: InsertUser): Promise<void> {
   }
 
   try {
-    const values: InsertUser = {
-      openId: user.openId,
-    };
+    const values: InsertUser = { openId: user.openId };
     const updateSet: Record<string, unknown> = {};
 
     const textFields = ["name", "email", "loginMethod"] as const;
@@ -56,8 +56,8 @@ export async function upsertUser(user: InsertUser): Promise<void> {
       values.role = user.role;
       updateSet.role = user.role;
     } else if (user.openId === ENV.ownerOpenId) {
-      values.role = 'admin';
-      updateSet.role = 'admin';
+      values.role = "admin";
+      updateSet.role = "admin";
     }
 
     if (!values.lastSignedIn) {
@@ -68,9 +68,7 @@ export async function upsertUser(user: InsertUser): Promise<void> {
       updateSet.lastSignedIn = new Date();
     }
 
-    await db.insert(users).values(values).onDuplicateKeyUpdate({
-      set: updateSet,
-    });
+    await db.insert(users).values(values).onDuplicateKeyUpdate({ set: updateSet });
   } catch (error) {
     console.error("[Database] Failed to upsert user:", error);
     throw error;
@@ -83,129 +81,232 @@ export async function getUserByOpenId(openId: string) {
     console.warn("[Database] Cannot get user: database not available");
     return undefined;
   }
-
   const result = await db.select().from(users).where(eq(users.openId, openId)).limit(1);
-
   return result.length > 0 ? result[0] : undefined;
 }
 
 // ========== 双色球数据查询函数 ==========
 
-/**
- * 创建开奖记录
- */
+/** 创建开奖记录 */
 export async function createLotteryDraw(draw: InsertLotteryDraw): Promise<LotteryDraw> {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
-  
+
   const result = await db.insert(lotteryDraws).values(draw);
   const insertedId = Number(result[0].insertId);
-  
   const inserted = await db.select().from(lotteryDraws).where(eq(lotteryDraws.id, insertedId)).limit(1);
   return inserted[0]!;
 }
 
-/**
- * 获取所有开奖记录（按日期降序）
- */
-export async function getAllLotteryDraws(sortBy: 'date' | 'number' = 'date', order: 'asc' | 'desc' = 'desc') {
+/** 获取所有开奖记录（按日期降序） */
+export async function getAllLotteryDraws(sortBy: "date" | "number" = "date", order: "asc" | "desc" = "desc") {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
-  
-  const orderFn = order === 'desc' ? desc : asc;
-  const orderColumn = sortBy === 'date' ? lotteryDraws.drawDate : lotteryDraws.drawNumber;
-  
+
+  const orderFn = order === "desc" ? desc : asc;
+  const orderColumn = sortBy === "date" ? lotteryDraws.drawDate : lotteryDraws.drawNumber;
   return db.select().from(lotteryDraws).orderBy(orderFn(orderColumn));
 }
 
-/**
- * 根据ID获取开奖记录
- */
+/** 分页获取开奖记录 */
+export async function getLotteryDrawsPaginated(
+  sortBy: "date" | "number" = "date",
+  order: "asc" | "desc" = "desc",
+  page: number = 1,
+  pageSize: number = 50
+) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  const orderFn = order === "desc" ? desc : asc;
+  const orderColumn = sortBy === "date" ? lotteryDraws.drawDate : lotteryDraws.drawNumber;
+  const offset = (page - 1) * pageSize;
+
+  const [data, totalResult] = await Promise.all([
+    db.select().from(lotteryDraws).orderBy(orderFn(orderColumn)).limit(pageSize).offset(offset),
+    db.select({ total: count() }).from(lotteryDraws),
+  ]);
+
+  const total = totalResult[0]?.total ?? 0;
+
+  return {
+    data,
+    pagination: {
+      page,
+      pageSize,
+      total,
+      totalPages: Math.ceil(total / pageSize),
+    },
+  };
+}
+
+/** 根据 ID 获取开奖记录 */
 export async function getLotteryDrawById(id: number) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
-  
+
   const result = await db.select().from(lotteryDraws).where(eq(lotteryDraws.id, id)).limit(1);
-  return result[0];
+  return result[0] ?? null;
 }
 
-/**
- * 更新开奖记录
- */
+/** 根据期号获取开奖记录 */
+export async function getLotteryDrawByNumber(drawNumber: string) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  const result = await db
+    .select()
+    .from(lotteryDraws)
+    .where(eq(lotteryDraws.drawNumber, drawNumber))
+    .limit(1);
+  return result[0] ?? null;
+}
+
+/** 更新开奖记录 */
 export async function updateLotteryDraw(id: number, draw: Partial<InsertLotteryDraw>): Promise<LotteryDraw> {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
-  
+
   await db.update(lotteryDraws).set(draw).where(eq(lotteryDraws.id, id));
-  
   const updated = await db.select().from(lotteryDraws).where(eq(lotteryDraws.id, id)).limit(1);
   return updated[0]!;
 }
 
-/**
- * 删除开奖记录
- */
+/** 删除开奖记录 */
 export async function deleteLotteryDraw(id: number): Promise<void> {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
-  
+
   await db.delete(lotteryDraws).where(eq(lotteryDraws.id, id));
 }
 
-/**
- * 统计红球出现频率
- */
+/** 统计红球出现频率 */
 export async function getRedBallFrequency() {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
-  
+
   const draws = await db.select().from(lotteryDraws);
   const frequency: Record<number, number> = {};
-  
-  // 初始化1-33的频率为0
-  for (let i = 1; i <= 33; i++) {
-    frequency[i] = 0;
-  }
-  
-  // 统计每个红球的出现次数
-  draws.forEach(draw => {
-    [draw.red1, draw.red2, draw.red3, draw.red4, draw.red5, draw.red6].forEach(num => {
+
+  for (let i = 1; i <= 33; i++) frequency[i] = 0;
+
+  draws.forEach((draw) => {
+    [draw.red1, draw.red2, draw.red3, draw.red4, draw.red5, draw.red6].forEach((num) => {
       frequency[num] = (frequency[num] || 0) + 1;
     });
   });
-  
-  return frequency;
+
+  return {
+    frequency,
+    totalDraws: draws.length,
+  };
 }
 
-/**
- * 统计蓝球出现频率
- */
+/** 统计蓝球出现频率 */
 export async function getBlueBallFrequency() {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
-  
+
   const draws = await db.select().from(lotteryDraws);
   const frequency: Record<number, number> = {};
-  
-  // 初始化1-16的频率为0
-  for (let i = 1; i <= 16; i++) {
-    frequency[i] = 0;
-  }
-  
-  // 统计蓝球的出现次数
-  draws.forEach(draw => {
+
+  for (let i = 1; i <= 16; i++) frequency[i] = 0;
+
+  draws.forEach((draw) => {
     frequency[draw.blue] = (frequency[draw.blue] || 0) + 1;
   });
-  
-  return frequency;
+
+  return {
+    frequency,
+    totalDraws: draws.length,
+  };
+}
+
+/** 获取号码走势数据（最近 N 期） */
+export async function getNumberTrend(limit: number = 50) {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  return db.select().from(lotteryDraws).orderBy(desc(lotteryDraws.drawDate)).limit(limit);
+}
+
+/** 获取统计概览 */
+export async function getLotteryStats() {
+  const db = await getDb();
+  if (!db) throw new Error("Database not available");
+
+  const draws = await db.select().from(lotteryDraws).orderBy(desc(lotteryDraws.drawDate));
+
+  if (draws.length === 0) {
+    return {
+      totalDraws: 0,
+      latestDraw: null,
+      dateRange: null,
+    };
+  }
+
+  return {
+    totalDraws: draws.length,
+    latestDraw: draws[0],
+    dateRange: {
+      from: draws[draws.length - 1].drawDate,
+      to: draws[0].drawDate,
+    },
+  };
 }
 
 /**
- * 获取号码走势数据（最近N期）
+ * 号码遗漏分析
+ * 正确算法：从最新一期开始，找到每个号码首次出现的位置
  */
-export async function getNumberTrend(limit: number = 30) {
+export async function getMissingAnalysis(limit: number = 50) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
-  
-  return db.select().from(lotteryDraws).orderBy(desc(lotteryDraws.drawDate)).limit(limit);
+
+  const draws = await db
+    .select()
+    .from(lotteryDraws)
+    .orderBy(desc(lotteryDraws.drawDate))
+    .limit(limit);
+
+  if (draws.length === 0) {
+    return { red: {}, blue: {}, drawCount: 0 };
+  }
+
+  // 红球遗漏：从最新一期往前，找到每个号码第一次出现的位置
+  const redMissing: Record<number, number> = {};
+  const redFound = new Set<number>();
+  for (let i = 1; i <= 33; i++) redMissing[i] = draws.length; // 默认为窗口内全部遗漏
+
+  for (let i = 0; i < draws.length; i++) {
+    const draw = draws[i];
+    const reds = [draw.red1, draw.red2, draw.red3, draw.red4, draw.red5, draw.red6];
+    for (const num of reds) {
+      if (!redFound.has(num)) {
+        redMissing[num] = i; // i 就是从最新一期开始的连续遗漏期数
+        redFound.add(num);
+      }
+    }
+    if (redFound.size === 33) break; // 所有号码都找到了
+  }
+
+  // 蓝球遗漏
+  const blueMissing: Record<number, number> = {};
+  const blueFound = new Set<number>();
+  for (let i = 1; i <= 16; i++) blueMissing[i] = draws.length;
+
+  for (let i = 0; i < draws.length; i++) {
+    const draw = draws[i];
+    if (!blueFound.has(draw.blue)) {
+      blueMissing[draw.blue] = i;
+      blueFound.add(draw.blue);
+    }
+    if (blueFound.size === 16) break;
+  }
+
+  return {
+    red: redMissing,
+    blue: blueMissing,
+    drawCount: draws.length,
+  };
 }

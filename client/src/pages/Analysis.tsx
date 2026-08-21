@@ -1,36 +1,53 @@
 import { Link } from "wouter";
 import { trpc } from "@/lib/trpc";
-import { useMemo } from "react";
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from "recharts";
+import { useMemo, useState } from "react";
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  Cell,
+  LineChart,
+  Line,
+  Legend,
+} from "recharts";
+import PageLayout from "@/components/PageLayout";
+import { Ball } from "@/components/BallDisplay";
+import StatsCard from "@/components/StatsCard";
+import { Button } from "@/components/ui/button";
+
+type TabId = "frequency" | "missing" | "trend";
 
 export default function Analysis() {
-  const { data: redFreq, isLoading: redLoading } = trpc.lottery.redBallFrequency.useQuery();
-  const { data: blueFreq, isLoading: blueLoading } = trpc.lottery.blueBallFrequency.useQuery();
-  const { data: trendData, isLoading: trendLoading } = trpc.lottery.trend.useQuery({ limit: 30 });
+  const [activeTab, setActiveTab] = useState<TabId>("frequency");
+  const [trendLimit, setTrendLimit] = useState(50);
 
-  // 转换红球频率数据为图表格式
+  const { data: redFreqData, isLoading: redLoading } = trpc.lottery.redBallFrequency.useQuery();
+  const { data: blueFreqData, isLoading: blueLoading } = trpc.lottery.blueBallFrequency.useQuery();
+  const { data: trendData, isLoading: trendLoading } = trpc.lottery.trend.useQuery({ limit: trendLimit });
+  const { data: missingData, isLoading: missingLoading } = trpc.lottery.missingAnalysis.useQuery({ limit: trendLimit });
+  const { data: stats } = trpc.lottery.stats.useQuery();
+
+  // 红球频率图表数据
   const redChartData = useMemo(() => {
-    if (!redFreq) return [];
-    return Object.entries(redFreq)
-      .map(([num, count]) => ({
-        number: num,
-        count: count,
-      }))
-      .sort((a, b) => Number(a.number) - Number(b.number));
-  }, [redFreq]);
+    if (!redFreqData?.frequency) return [];
+    return Object.entries(redFreqData.frequency)
+      .map(([num, count]) => ({ number: Number(num), count: count as number }))
+      .sort((a, b) => a.number - b.number);
+  }, [redFreqData]);
 
-  // 转换蓝球频率数据为图表格式
+  // 蓝球频率图表数据
   const blueChartData = useMemo(() => {
-    if (!blueFreq) return [];
-    return Object.entries(blueFreq)
-      .map(([num, count]) => ({
-        number: num,
-        count: count,
-      }))
-      .sort((a, b) => Number(a.number) - Number(b.number));
-  }, [blueFreq]);
+    if (!blueFreqData?.frequency) return [];
+    return Object.entries(blueFreqData.frequency)
+      .map(([num, count]) => ({ number: Number(num), count: count as number }))
+      .sort((a, b) => a.number - b.number);
+  }, [blueFreqData]);
 
-  // 计算热门和冷门号码
+  // 热门/冷门号码
   const redStats = useMemo(() => {
     if (!redChartData.length) return { hot: [], cold: [] };
     const sorted = [...redChartData].sort((a, b) => b.count - a.count);
@@ -49,281 +66,475 @@ export default function Analysis() {
     };
   }, [blueChartData]);
 
-  // 计算连续未出现期数
-  const missingNumbers = useMemo(() => {
-    if (!trendData || trendData.length === 0) return { red: [], blue: [] };
-    
-    const redMissing: Record<number, number> = {};
-    const blueMissing: Record<number, number> = {};
-    
-    // 初始化所有号码
-    for (let i = 1; i <= 33; i++) redMissing[i] = 0;
-    for (let i = 1; i <= 16; i++) blueMissing[i] = 0;
-    
-    // 从最新一期开始往前统计
-    for (const draw of trendData) {
-      const reds = [draw.red1, draw.red2, draw.red3, draw.red4, draw.red5, draw.red6];
-      
-      // 更新红球
-      for (let i = 1; i <= 33; i++) {
-        if (reds.includes(i)) {
-          redMissing[i] = 0; // 出现了，重置为0
-        } else if (redMissing[i] !== undefined) {
-          redMissing[i]!++;
-        }
-      }
-      
-      // 更新蓝球
-      for (let i = 1; i <= 16; i++) {
-        if (i === draw.blue) {
-          blueMissing[i] = 0;
-        } else if (blueMissing[i] !== undefined) {
-          blueMissing[i]!++;
-        }
-      }
-    }
-    
-    const redSorted = Object.entries(redMissing)
-      .map(([num, count]) => ({ number: num, missing: count }))
-      .sort((a, b) => b.missing - a.missing)
-      .slice(0, 10);
-    
-    const blueSorted = Object.entries(blueMissing)
-      .map(([num, count]) => ({ number: num, missing: count }))
-      .sort((a, b) => b.missing - a.missing)
-      .slice(0, 5);
-    
-    return { red: redSorted, blue: blueSorted };
+  // 红球遗漏排行
+  const redMissingSorted = useMemo(() => {
+    if (!missingData?.red) return [];
+    return Object.entries(missingData.red)
+      .map(([num, missing]) => ({ number: Number(num), missing: missing as number }))
+      .sort((a, b) => b.missing - a.missing);
+  }, [missingData]);
+
+  // 蓝球遗漏排行
+  const blueMissingSorted = useMemo(() => {
+    if (!missingData?.blue) return [];
+    return Object.entries(missingData.blue)
+      .map(([num, missing]) => ({ number: Number(num), missing: missing as number }))
+      .sort((a, b) => b.missing - a.missing);
+  }, [missingData]);
+
+  // 走势图数据（最近 N 期的红球出现热力）
+  const trendChartData = useMemo(() => {
+    if (!trendData || trendData.length === 0) return [];
+    // 反转为时间正序
+    const reversed = [...trendData].reverse();
+    return reversed.map((draw) => {
+      const reds = new Set([draw.red1, draw.red2, draw.red3, draw.red4, draw.red5, draw.red6]);
+      const redSum = draw.red1 + draw.red2 + draw.red3 + draw.red4 + draw.red5 + draw.red6;
+      return {
+        期号: draw.drawNumber,
+        红球和值: redSum,
+        蓝球: draw.blue,
+        红球个数_大号: [draw.red1, draw.red2, draw.red3, draw.red4, draw.red5, draw.red6].filter((n) => n > 16).length,
+        红球个数_奇数: [draw.red1, draw.red2, draw.red3, draw.red4, draw.red5, draw.red6].filter((n) => n % 2 === 1).length,
+      };
+    });
   }, [trendData]);
 
-  const isLoading = redLoading || blueLoading || trendLoading;
+  const isLoading = redLoading || blueLoading || trendLoading || missingLoading;
+
+  // 红球频率中位数用于高亮
+  const redMedian = useMemo(() => {
+    if (!redChartData.length) return 0;
+    const sorted = [...redChartData].map((d) => d.count).sort((a, b) => a - b);
+    return sorted[Math.floor(sorted.length / 2)];
+  }, [redChartData]);
+
+  const blueMedian = useMemo(() => {
+    if (!blueChartData.length) return 0;
+    const sorted = [...blueChartData].map((d) => d.count).sort((a, b) => a - b);
+    return sorted[Math.floor(sorted.length / 2)];
+  }, [blueChartData]);
+
+  const tabs: { id: TabId; label: string }[] = [
+    { id: "frequency", label: "频率统计" },
+    { id: "missing", label: "遗漏分析" },
+    { id: "trend", label: "走势图表" },
+  ];
 
   return (
-    <div className="min-h-screen bg-background">
-      {/* 顶部导航栏 */}
-      <nav className="border-b border-foreground/10">
-        <div className="container py-4">
-          <div className="flex items-center justify-between">
-            <h1 className="text-2xl font-bold tracking-tight">双色球数据分析系统</h1>
-            <div className="flex gap-6">
-              <Link href="/">
-                <a className="text-sm font-medium hover:text-primary transition-colors">首页</a>
-              </Link>
-              <Link href="/entry">
-                <a className="text-sm font-medium hover:text-primary transition-colors">数据录入</a>
-              </Link>
-              <Link href="/history">
-                <a className="text-sm font-medium hover:text-primary transition-colors">历史记录</a>
-              </Link>
-              <Link href="/analysis">
-                <a className="text-sm font-medium text-primary">数据分析</a>
-              </Link>
-            </div>
-          </div>
+    <PageLayout>
+      {/* 页面标题 */}
+      <div className="mb-8">
+        <h2 className="text-3xl font-bold mb-2">数据分析</h2>
+        <p className="text-muted-foreground">
+          基于{stats?.totalDraws ? ` ${stats.totalDraws} 期` : ""}历史数据的多维度分析
+        </p>
+      </div>
+
+      {isLoading ? (
+        <div className="text-center py-16 text-muted-foreground">加载中...</div>
+      ) : !trendData || trendData.length === 0 ? (
+        <div className="text-center py-16">
+          <p className="text-muted-foreground mb-4">暂无数据，无法进行分析</p>
+          <Link href="/entry">
+            <Button>开始录入数据</Button>
+          </Link>
         </div>
-      </nav>
-
-      <main className="container py-16">
-        {/* 页面标题 */}
-        <div className="mb-12">
-          <div className="w-12 h-12 bg-primary mb-6"></div>
-          <h2 className="text-4xl font-bold mb-4">数据分析</h2>
-          <p className="text-muted-foreground">基于历史数据的多维度分析</p>
-        </div>
-
-        {isLoading ? (
-          <div className="text-center py-12 text-muted-foreground">加载中...</div>
-        ) : !trendData || trendData.length === 0 ? (
-          <div className="text-center py-12">
-            <p className="text-muted-foreground mb-4">暂无数据，无法进行分析</p>
-            <Link href="/entry">
-              <a className="text-primary font-medium">开始录入数据</a>
-            </Link>
+      ) : (
+        <>
+          {/* Tab 切换 */}
+          <div className="flex gap-1 mb-8 p-1 bg-muted/50 rounded-lg w-fit">
+            {tabs.map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`px-4 py-2 text-sm font-medium rounded-md transition-all ${
+                  activeTab === tab.id
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
-        ) : (
-          <div className="space-y-16">
-            {/* 热门和冷门号码 */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-              {/* 红球热门 */}
-              <div className="border border-foreground/10 p-8">
-                <h3 className="text-xl font-bold mb-6">红球热门号码</h3>
-                <div className="space-y-3">
-                  {redStats.hot.map((item, idx) => (
-                    <div key={item.number} className="flex items-center justify-between">
-                      <div className="flex items-center gap-4">
-                        <span className="text-sm text-muted-foreground w-6">#{idx + 1}</span>
-                        <span className="inline-flex items-center justify-center w-10 h-10 border-2 border-primary font-bold">
-                          {item.number}
-                        </span>
-                      </div>
-                      <span className="text-sm font-medium">出现 {item.count} 次</span>
-                    </div>
-                  ))}
-                </div>
+
+          {/* ========== 频率统计 Tab ========== */}
+          {activeTab === "frequency" && (
+            <div className="space-y-8">
+              {/* 概览卡片 */}
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <StatsCard title="最热红球" value={redStats.hot[0]?.number ?? "-"} description={`出现 ${redStats.hot[0]?.count ?? 0} 次`} />
+                <StatsCard title="最冷红球" value={redStats.cold[0]?.number ?? "-"} description={`出现 ${redStats.cold[0]?.count ?? 0} 次`} />
+                <StatsCard title="最热蓝球" value={blueStats.hot[0]?.number ?? "-"} description={`出现 ${blueStats.hot[0]?.count ?? 0} 次`} />
+                <StatsCard title="最冷蓝球" value={blueStats.cold[0]?.number ?? "-"} description={`出现 ${blueStats.cold[0]?.count ?? 0} 次`} />
               </div>
 
-              {/* 红球冷门 */}
-              <div className="border border-foreground/10 p-8">
-                <h3 className="text-xl font-bold mb-6">红球冷门号码</h3>
-                <div className="space-y-3">
-                  {redStats.cold.map((item, idx) => (
-                    <div key={item.number} className="flex items-center justify-between">
-                      <div className="flex items-center gap-4">
-                        <span className="text-sm text-muted-foreground w-6">#{idx + 1}</span>
-                        <span className="inline-flex items-center justify-center w-10 h-10 border border-foreground/30 font-bold text-muted-foreground">
-                          {item.number}
-                        </span>
-                      </div>
-                      <span className="text-sm font-medium">出现 {item.count} 次</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* 蓝球热门 */}
-              <div className="border border-foreground/10 p-8">
-                <h3 className="text-xl font-bold mb-6">蓝球热门号码</h3>
-                <div className="space-y-3">
-                  {blueStats.hot.map((item, idx) => (
-                    <div key={item.number} className="flex items-center justify-between">
-                      <div className="flex items-center gap-4">
-                        <span className="text-sm text-muted-foreground w-6">#{idx + 1}</span>
-                        <span className="inline-flex items-center justify-center w-10 h-10 bg-primary text-primary-foreground font-bold">
-                          {item.number}
-                        </span>
-                      </div>
-                      <span className="text-sm font-medium">出现 {item.count} 次</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* 蓝球冷门 */}
-              <div className="border border-foreground/10 p-8">
-                <h3 className="text-xl font-bold mb-6">蓝球冷门号码</h3>
-                <div className="space-y-3">
-                  {blueStats.cold.map((item, idx) => (
-                    <div key={item.number} className="flex items-center justify-between">
-                      <div className="flex items-center gap-4">
-                        <span className="text-sm text-muted-foreground w-6">#{idx + 1}</span>
-                        <span className="inline-flex items-center justify-center w-10 h-10 border border-foreground/30 font-bold text-muted-foreground">
-                          {item.number}
-                        </span>
-                      </div>
-                      <span className="text-sm font-medium">出现 {item.count} 次</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* 连续未出现期数 */}
-            <div className="border border-foreground/10 p-8">
-              <h3 className="text-xl font-bold mb-6">连续未出现期数（前10）</h3>
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-                <div>
-                  <h4 className="text-sm font-bold mb-4 text-muted-foreground">红球</h4>
+              {/* 热门/冷门号码 */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {/* 红球热门 */}
+                <div className="rounded-xl border border-foreground/5 bg-card p-5">
+                  <h3 className="font-bold mb-4 flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-red-500" />
+                    红球热门 TOP 6
+                  </h3>
                   <div className="space-y-2">
-                    {missingNumbers.red.map((item) => (
-                      <div key={item.number} className="flex items-center justify-between py-2 border-b border-foreground/5">
-                        <span className="inline-flex items-center justify-center w-8 h-8 border border-foreground/30 text-sm font-bold">
-                          {item.number}
-                        </span>
-                        <span className="text-sm">已 {item.missing} 期未出</span>
+                    {redStats.hot.map((item, idx) => (
+                      <div key={item.number} className="flex items-center justify-between py-1.5">
+                        <div className="flex items-center gap-3">
+                          <span className="text-xs text-muted-foreground w-5 tabular-nums">#{idx + 1}</span>
+                          <Ball number={item.number} type="red" size="sm" />
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <div className="w-24 h-1.5 bg-muted rounded-full overflow-hidden">
+                            <div
+                              className="h-full bg-red-500 rounded-full"
+                              style={{ width: `${(item.count / (redStats.hot[0]?.count || 1)) * 100}%` }}
+                            />
+                          </div>
+                          <span className="text-xs font-medium tabular-nums w-12 text-right">{item.count} 次</span>
+                        </div>
                       </div>
                     ))}
                   </div>
                 </div>
-                <div>
-                  <h4 className="text-sm font-bold mb-4 text-muted-foreground">蓝球</h4>
+
+                {/* 红球冷门 */}
+                <div className="rounded-xl border border-foreground/5 bg-card p-5">
+                  <h3 className="font-bold mb-4 flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-gray-400" />
+                    红球冷门 TOP 6
+                  </h3>
                   <div className="space-y-2">
-                    {missingNumbers.blue.map((item) => (
-                      <div key={item.number} className="flex items-center justify-between py-2 border-b border-foreground/5">
-                        <span className="inline-flex items-center justify-center w-8 h-8 border border-foreground/30 text-sm font-bold">
-                          {item.number}
-                        </span>
-                        <span className="text-sm">已 {item.missing} 期未出</span>
+                    {redStats.cold.map((item, idx) => (
+                      <div key={item.number} className="flex items-center justify-between py-1.5">
+                        <div className="flex items-center gap-3">
+                          <span className="text-xs text-muted-foreground w-5 tabular-nums">#{idx + 1}</span>
+                          <Ball number={item.number} type="red" size="sm" className="opacity-50" />
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <div className="w-24 h-1.5 bg-muted rounded-full overflow-hidden">
+                            <div
+                              className="h-full bg-gray-400 rounded-full"
+                              style={{ width: `${(item.count / (redStats.hot[0]?.count || 1)) * 100}%` }}
+                            />
+                          </div>
+                          <span className="text-xs font-medium tabular-nums w-12 text-right">{item.count} 次</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 蓝球热门 */}
+                <div className="rounded-xl border border-foreground/5 bg-card p-5">
+                  <h3 className="font-bold mb-4 flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-blue-500" />
+                    蓝球热门 TOP 3
+                  </h3>
+                  <div className="space-y-2">
+                    {blueStats.hot.map((item, idx) => (
+                      <div key={item.number} className="flex items-center justify-between py-1.5">
+                        <div className="flex items-center gap-3">
+                          <span className="text-xs text-muted-foreground w-5 tabular-nums">#{idx + 1}</span>
+                          <Ball number={item.number} type="blue" size="sm" />
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <div className="w-24 h-1.5 bg-muted rounded-full overflow-hidden">
+                            <div
+                              className="h-full bg-blue-500 rounded-full"
+                              style={{ width: `${(item.count / (blueStats.hot[0]?.count || 1)) * 100}%` }}
+                            />
+                          </div>
+                          <span className="text-xs font-medium tabular-nums w-12 text-right">{item.count} 次</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 蓝球冷门 */}
+                <div className="rounded-xl border border-foreground/5 bg-card p-5">
+                  <h3 className="font-bold mb-4 flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-gray-400" />
+                    蓝球冷门 TOP 3
+                  </h3>
+                  <div className="space-y-2">
+                    {blueStats.cold.map((item, idx) => (
+                      <div key={item.number} className="flex items-center justify-between py-1.5">
+                        <div className="flex items-center gap-3">
+                          <span className="text-xs text-muted-foreground w-5 tabular-nums">#{idx + 1}</span>
+                          <Ball number={item.number} type="blue" size="sm" className="opacity-50" />
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <div className="w-24 h-1.5 bg-muted rounded-full overflow-hidden">
+                            <div
+                              className="h-full bg-gray-400 rounded-full"
+                              style={{ width: `${(item.count / (blueStats.hot[0]?.count || 1)) * 100}%` }}
+                            />
+                          </div>
+                          <span className="text-xs font-medium tabular-nums w-12 text-right">{item.count} 次</span>
+                        </div>
                       </div>
                     ))}
                   </div>
                 </div>
               </div>
-            </div>
 
-            {/* 红球频率分布图 */}
-            <div className="border border-foreground/10 p-8">
-              <h3 className="text-xl font-bold mb-6">红球出现频率分布</h3>
-              <div className="h-80">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={redChartData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,0,0,0.1)" />
-                    <XAxis 
-                      dataKey="number" 
-                      tick={{ fontSize: 12 }}
-                      stroke="rgba(0,0,0,0.5)"
-                    />
-                    <YAxis 
-                      tick={{ fontSize: 12 }}
-                      stroke="rgba(0,0,0,0.5)"
-                    />
-                    <Tooltip 
-                      contentStyle={{ 
-                        backgroundColor: 'white', 
-                        border: '1px solid rgba(0,0,0,0.1)',
-                        borderRadius: 0,
-                      }}
-                    />
-                    <Bar dataKey="count" fill="oklch(55% 0.22 25)">
-                      {redChartData.map((entry, index) => (
-                        <Cell 
-                          key={`cell-${index}`} 
-                          fill={entry.count > (redStats.hot[5]?.count || 0) ? "oklch(55% 0.22 25)" : "oklch(85% 0 0)"}
-                        />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
+              {/* 红球频率分布图 */}
+              <div className="rounded-xl border border-foreground/5 bg-card p-5">
+                <h3 className="font-bold mb-1">红球出现频率分布</h3>
+                <p className="text-xs text-muted-foreground mb-4">
+                  基于全部 {redFreqData?.totalDraws ?? 0} 期数据统计，高于中位数（{redMedian} 次）的号码以红色高亮
+                </p>
+                <div className="h-64 md:h-72">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={redChartData} margin={{ top: 5, right: 5, bottom: 5, left: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,0,0,0.06)" />
+                      <XAxis dataKey="number" tick={{ fontSize: 10 }} stroke="rgba(0,0,0,0.3)" />
+                      <YAxis tick={{ fontSize: 10 }} stroke="rgba(0,0,0,0.3)" />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "white",
+                          border: "1px solid rgba(0,0,0,0.08)",
+                          borderRadius: 8,
+                          fontSize: 12,
+                        }}
+                        formatter={(value: number) => [`${value} 次`, "出现次数"]}
+                        labelFormatter={(label) => `号码 ${label}`}
+                      />
+                      <Bar dataKey="count" radius={[2, 2, 0, 0]}>
+                        {redChartData.map((entry) => (
+                          <Cell
+                            key={`red-${entry.number}`}
+                            fill={entry.count > redMedian ? "#ef4444" : "#e5e7eb"}
+                          />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              {/* 蓝球频率分布图 */}
+              <div className="rounded-xl border border-foreground/5 bg-card p-5">
+                <h3 className="font-bold mb-1">蓝球出现频率分布</h3>
+                <p className="text-xs text-muted-foreground mb-4">
+                  基于全部 {blueFreqData?.totalDraws ?? 0} 期数据统计，高于中位数（{blueMedian} 次）的号码以蓝色高亮
+                </p>
+                <div className="h-64 md:h-72">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={blueChartData} margin={{ top: 5, right: 5, bottom: 5, left: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,0,0,0.06)" />
+                      <XAxis dataKey="number" tick={{ fontSize: 10 }} stroke="rgba(0,0,0,0.3)" />
+                      <YAxis tick={{ fontSize: 10 }} stroke="rgba(0,0,0,0.3)" />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "white",
+                          border: "1px solid rgba(0,0,0,0.08)",
+                          borderRadius: 8,
+                          fontSize: 12,
+                        }}
+                        formatter={(value: number) => [`${value} 次`, "出现次数"]}
+                        labelFormatter={(label) => `号码 ${label}`}
+                      />
+                      <Bar dataKey="count" radius={[2, 2, 0, 0]}>
+                        {blueChartData.map((entry) => (
+                          <Cell
+                            key={`blue-${entry.number}`}
+                            fill={entry.count > blueMedian ? "#3b82f6" : "#e5e7eb"}
+                          />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
               </div>
             </div>
+          )}
 
-            {/* 蓝球频率分布图 */}
-            <div className="border border-foreground/10 p-8">
-              <h3 className="text-xl font-bold mb-6">蓝球出现频率分布</h3>
-              <div className="h-80">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={blueChartData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,0,0,0.1)" />
-                    <XAxis 
-                      dataKey="number" 
-                      tick={{ fontSize: 12 }}
-                      stroke="rgba(0,0,0,0.5)"
-                    />
-                    <YAxis 
-                      tick={{ fontSize: 12 }}
-                      stroke="rgba(0,0,0,0.5)"
-                    />
-                    <Tooltip 
-                      contentStyle={{ 
-                        backgroundColor: 'white', 
-                        border: '1px solid rgba(0,0,0,0.1)',
-                        borderRadius: 0,
-                      }}
-                    />
-                    <Bar dataKey="count" fill="oklch(55% 0.22 25)">
-                      {blueChartData.map((entry, index) => (
-                        <Cell 
-                          key={`cell-${index}`} 
-                          fill={entry.count > (blueStats.hot[2]?.count || 0) ? "oklch(55% 0.22 25)" : "oklch(85% 0 0)"}
-                        />
+          {/* ========== 遗漏分析 Tab ========== */}
+          {activeTab === "missing" && (
+            <div className="space-y-8">
+              <div className="rounded-xl border border-foreground/5 bg-card p-5">
+                <div className="flex items-center justify-between mb-4">
+                  <div>
+                    <h3 className="font-bold">号码遗漏排行</h3>
+                    <p className="text-xs text-muted-foreground mt-1">
+                      基于最近 {missingData?.drawCount ?? trendLimit} 期数据，统计每个号码从最新一期开始的连续未出现期数
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  {/* 红球遗漏 */}
+                  <div>
+                    <h4 className="text-sm font-bold mb-3 flex items-center gap-2">
+                      <span className="w-2 h-2 rounded-full bg-red-500" />
+                      红球遗漏（全部 33 个号码）
+                    </h4>
+                    <div className="space-y-1">
+                      {redMissingSorted.map((item) => (
+                        <div
+                          key={item.number}
+                          className={`flex items-center justify-between py-1.5 px-2 rounded-md ${
+                            item.missing > 10 ? "bg-red-50" : ""
+                          }`}
+                        >
+                          <Ball number={item.number} type="red" size="sm" className={item.missing === 0 ? "opacity-30" : ""} />
+                          <div className="flex items-center gap-2">
+                            <div className="w-20 h-1.5 bg-muted rounded-full overflow-hidden">
+                              <div
+                                className="h-full bg-red-400 rounded-full transition-all"
+                                style={{
+                                  width: `${Math.min((item.missing / (redMissingSorted[0]?.missing || 1)) * 100, 100)}%`,
+                                }}
+                              />
+                            </div>
+                            <span className="text-xs tabular-nums w-10 text-right font-medium">
+                              {item.missing === 0 ? "刚出" : `${item.missing} 期`}
+                            </span>
+                          </div>
+                        </div>
                       ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
+                    </div>
+                  </div>
+
+                  {/* 蓝球遗漏 */}
+                  <div>
+                    <h4 className="text-sm font-bold mb-3 flex items-center gap-2">
+                      <span className="w-2 h-2 rounded-full bg-blue-500" />
+                      蓝球遗漏（全部 16 个号码）
+                    </h4>
+                    <div className="space-y-1">
+                      {blueMissingSorted.map((item) => (
+                        <div
+                          key={item.number}
+                          className={`flex items-center justify-between py-1.5 px-2 rounded-md ${
+                            item.missing > 10 ? "bg-blue-50" : ""
+                          }`}
+                        >
+                          <Ball number={item.number} type="blue" size="sm" className={item.missing === 0 ? "opacity-30" : ""} />
+                          <div className="flex items-center gap-2">
+                            <div className="w-20 h-1.5 bg-muted rounded-full overflow-hidden">
+                              <div
+                                className="h-full bg-blue-400 rounded-full transition-all"
+                                style={{
+                                  width: `${Math.min((item.missing / (blueMissingSorted[0]?.missing || 1)) * 100, 100)}%`,
+                                }}
+                              />
+                            </div>
+                            <span className="text-xs tabular-nums w-10 text-right font-medium">
+                              {item.missing === 0 ? "刚出" : `${item.missing} 期`}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
-          </div>
-        )}
-      </main>
-    </div>
+          )}
+
+          {/* ========== 走势图表 Tab ========== */}
+          {activeTab === "trend" && (
+            <div className="space-y-8">
+              {/* 期数选择 */}
+              <div className="flex gap-2">
+                {[30, 50, 100].map((n) => (
+                  <Button
+                    key={n}
+                    variant={trendLimit === n ? "default" : "outline"}
+                    size="sm"
+                    onClick={() => setTrendLimit(n)}
+                  >
+                    最近 {n} 期
+                  </Button>
+                ))}
+              </div>
+
+              {/* 红球和值走势 */}
+              <div className="rounded-xl border border-foreground/5 bg-card p-5">
+                <h3 className="font-bold mb-1">红球和值走势</h3>
+                <p className="text-xs text-muted-foreground mb-4">
+                  6个红球号码之和的变化趋势（理论均值约 102）
+                </p>
+                <div className="h-64 md:h-72">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={trendChartData} margin={{ top: 5, right: 5, bottom: 5, left: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,0,0,0.06)" />
+                      <XAxis dataKey="期号" tick={{ fontSize: 9 }} stroke="rgba(0,0,0,0.3)" interval="preserveStartEnd" />
+                      <YAxis tick={{ fontSize: 10 }} stroke="rgba(0,0,0,0.3)" />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "white",
+                          border: "1px solid rgba(0,0,0,0.08)",
+                          borderRadius: 8,
+                          fontSize: 12,
+                        }}
+                      />
+                      <Line type="monotone" dataKey="红球和值" stroke="#ef4444" strokeWidth={1.5} dot={false} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              {/* 蓝球走势 */}
+              <div className="rounded-xl border border-foreground/5 bg-card p-5">
+                <h3 className="font-bold mb-1">蓝球号码走势</h3>
+                <p className="text-xs text-muted-foreground mb-4">蓝球号码的变化轨迹</p>
+                <div className="h-64 md:h-72">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={trendChartData} margin={{ top: 5, right: 5, bottom: 5, left: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,0,0,0.06)" />
+                      <XAxis dataKey="期号" tick={{ fontSize: 9 }} stroke="rgba(0,0,0,0.3)" interval="preserveStartEnd" />
+                      <YAxis tick={{ fontSize: 10 }} stroke="rgba(0,0,0,0.3)" domain={[1, 16]} />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "white",
+                          border: "1px solid rgba(0,0,0,0.08)",
+                          borderRadius: 8,
+                          fontSize: 12,
+                        }}
+                      />
+                      <Line type="monotone" dataKey="蓝球" stroke="#3b82f6" strokeWidth={1.5} dot={{ r: 2 }} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              {/* 奇偶/大小比走势 */}
+              <div className="rounded-xl border border-foreground/5 bg-card p-5">
+                <h3 className="font-bold mb-1">红球奇偶与大小分布走势</h3>
+                <p className="text-xs text-muted-foreground mb-4">
+                  每期 6 个红球中奇数个数和大号（17-33）个数的变化
+                </p>
+                <div className="h-64 md:h-72">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={trendChartData} margin={{ top: 5, right: 5, bottom: 5, left: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(0,0,0,0.06)" />
+                      <XAxis dataKey="期号" tick={{ fontSize: 9 }} stroke="rgba(0,0,0,0.3)" interval="preserveStartEnd" />
+                      <YAxis tick={{ fontSize: 10 }} stroke="rgba(0,0,0,0.3)" domain={[0, 6]} />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: "white",
+                          border: "1px solid rgba(0,0,0,0.08)",
+                          borderRadius: 8,
+                          fontSize: 12,
+                        }}
+                      />
+                      <Legend wrapperStyle={{ fontSize: 12 }} />
+                      <Line type="monotone" dataKey="红球个数_奇数" name="奇数个数" stroke="#f59e0b" strokeWidth={1.5} dot={false} />
+                      <Line type="monotone" dataKey="红球个数_大号" name="大号个数" stroke="#8b5cf6" strokeWidth={1.5} dot={false} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </PageLayout>
   );
 }
