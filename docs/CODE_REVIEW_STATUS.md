@@ -30,3 +30,18 @@
 ## 下一步
 
 继续人工审查后端数据、同步、认证与路由边界，再审查前端路由、页面和依赖；随后分批删除并在每批后验证。
+
+## 后端审查结论
+
+| 级别 | 发现 | 处理策略 |
+|---|---|---|
+| 高 | `lottery.fetchBatch` 按每条记录执行“查重 + 插入”，绕过已存在的批量幂等同步服务 | 删除旧批量抓取 procedure；自动同步统一由数据中心调用 `dataPlatform.sync` |
+| 中 | `lottery.fetchLatest`、`fetchRecentLotteryData` 与乐彩网单期解析只服务旧导入链路 | 移除未消费或重复的抓取导出与解析分支 |
+| 中 | `lottery.listAll`、`lottery.getById` 未被前端或测试消费 | 从公开 tRPC 契约中移除；保留内部数据库查询供编辑和数据集服务使用 |
+| 中 | 周期回调的 500 JSON 响应直接返回堆栈 | 仅写服务端日志，客户端保留任务上下文和通用错误信息 |
+| 低 | `dataPlatform.bindSchedule` 手工重复管理员角色判断 | 改用现有 `adminProcedure`，移除冗余 `TRPCError` 和 `protectedProcedure` 引入 |
+| 低 | Cookie 工具保留未使用主机/IP 辅助函数和整段注释遗留 | 删除未使用符号与注释分支 |
+| 低 | `cookie@1.0.2` 自带类型声明，手工 `cookie.d.ts` 冗余 | 删除本地兼容声明文件 |
+| 低 | 共享错误模块仅使用 403 构造器 | 删除未使用的 400/401/404 构造器，保留 `HttpError` 和 `ForbiddenError` |
+
+同步回调不直接使用 `server/_core/heartbeat.ts` 的任务管理 SDK；该 SDK 目前是可选的未来站内任务管理能力。为避免误删刚交付的可部署扩展点，本轮保留该模块，除非前端和管理 API 也被明确移除。
