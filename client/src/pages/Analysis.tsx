@@ -25,11 +25,12 @@ export default function Analysis() {
   const [activeTab, setActiveTab] = useState<TabId>("frequency");
   const [trendLimit, setTrendLimit] = useState(50);
 
-  const { data: redFreqData, isLoading: redLoading } = trpc.lottery.redBallFrequency.useQuery();
-  const { data: blueFreqData, isLoading: blueLoading } = trpc.lottery.blueBallFrequency.useQuery();
-  const { data: trendData, isLoading: trendLoading } = trpc.lottery.trend.useQuery({ limit: trendLimit });
-  const { data: missingData, isLoading: missingLoading } = trpc.lottery.missingAnalysis.useQuery({ limit: trendLimit });
-  const { data: stats } = trpc.lottery.stats.useQuery();
+  const { data: analysis, isLoading, error } = trpc.lottery.analysis.useQuery({ trendLimit });
+  const redFreqData = analysis?.redFrequency;
+  const blueFreqData = analysis?.blueFrequency;
+  const trendData = analysis?.trend;
+  const missingData = analysis?.missingAnalysis;
+  const stats = analysis?.stats;
 
   // 红球频率图表数据
   const redChartData = useMemo(() => {
@@ -99,8 +100,6 @@ export default function Analysis() {
     });
   }, [trendData]);
 
-  const isLoading = redLoading || blueLoading || trendLoading || missingLoading;
-
   // 红球频率中位数用于高亮
   const redMedian = useMemo(() => {
     if (!redChartData.length) return 0;
@@ -128,16 +127,21 @@ export default function Analysis() {
         <p className="text-muted-foreground">
           基于{stats?.totalDraws ? ` ${stats.totalDraws} 期` : ""}历史数据的多维度分析
         </p>
+        {analysis ? <p className="mt-2 text-xs text-muted-foreground">当前数据来源：{analysis.dataset.sourceLabel}</p> : null}
       </div>
 
       {isLoading ? (
-        <div className="text-center py-16 text-muted-foreground">加载中...</div>
+        <div className="text-center py-16 text-muted-foreground">正在读取历史数据并计算统计结果...</div>
+      ) : error ? (
+        <div className="text-center py-16">
+          <p className="font-medium">数据分析暂时不可用</p>
+          <p className="mt-2 text-sm text-muted-foreground">历史数据源暂时无法读取，请稍后重试或在数据中心查看当前数据状态。</p>
+          <Button asChild className="mt-4"><Link href="/data-center">前往历史数据中心</Link></Button>
+        </div>
       ) : !trendData || trendData.length === 0 ? (
         <div className="text-center py-16">
-          <p className="text-muted-foreground mb-4">暂无数据，无法进行分析</p>
-          <Link href="/entry">
-            <Button>开始录入数据</Button>
-          </Link>
+          <p className="text-muted-foreground mb-4">当前历史数据不足，无法进行分析</p>
+          <Button asChild><Link href="/data-center">查看历史数据中心</Link></Button>
         </div>
       ) : (
         <>

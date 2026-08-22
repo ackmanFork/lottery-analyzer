@@ -3,9 +3,11 @@ import { z } from "zod";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { systemRouter } from "./_core/systemRouter";
 import { adminProcedure, publicProcedure, router } from "./_core/trpc";
+import { buildLotteryAnalytics } from "./lotteryAnalytics";
 import * as db from "./db";
 import { dataPlatformRouter } from "./dataPlatformRouter";
 import { canonicalizeDrawNumber } from "./lotteryData";
+import { loadLotteryDataset } from "./lotteryDataService";
 import { predictionRouter } from "./predictionRouter";
 
 const redBallSchema = z.number().int().min(1).max(33);
@@ -158,15 +160,9 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    redBallFrequency: publicProcedure.query(() => db.getRedBallFrequency()),
-    blueBallFrequency: publicProcedure.query(() => db.getBlueBallFrequency()),
-    trend: publicProcedure
-      .input(z.object({ limit: z.number().int().min(1).max(200).optional().default(50) }))
-      .query(({ input }) => db.getNumberTrend(input.limit)),
-    stats: publicProcedure.query(() => db.getLotteryStats()),
-    missingAnalysis: publicProcedure
-      .input(z.object({ limit: z.number().int().min(1).max(200).optional().default(50) }))
-      .query(({ input }) => db.getMissingAnalysis(input.limit)),
+    analysis: publicProcedure
+      .input(z.object({ trendLimit: z.number().int().min(1).max(200).optional().default(50) }))
+      .query(async ({ input }) => buildLotteryAnalytics(await loadLotteryDataset(), input.trendLimit)),
   }),
 });
 

@@ -29,7 +29,7 @@ export default function DataEntry() {
       setReds(EMPTY_REDS);
       setBlue("");
       void Promise.all([
-        utils.lottery.stats.invalidate(),
+        utils.lottery.analysis.invalidate(),
         utils.lottery.list.invalidate(),
         utils.dataPlatform.overview.invalidate(),
       ]);

@@ -6,7 +6,8 @@ import { BallGroup } from "@/components/BallDisplay";
 import StatsCard from "@/components/StatsCard";
 
 export default function Home() {
-  const { data: stats, isLoading } = trpc.lottery.stats.useQuery();
+  const { data: analysis, isLoading } = trpc.lottery.analysis.useQuery({ trendLimit: 50 });
+  const stats = analysis?.stats;
 
   return (
     <PageLayout>

@@ -48,31 +48,27 @@ vi.mock("./db", () => ({
   deleteLotteryDraw: vi.fn(async (id: number) => {
     mockDraws = mockDraws.filter((d) => d.id !== id);
   }),
-  getRedBallFrequency: vi.fn(async () => {
-    const frequency: Record<number, number> = {};
-    for (let i = 1; i <= 33; i++) frequency[i] = 0;
-    mockDraws.forEach((draw) => {
-      [draw.red1, draw.red2, draw.red3, draw.red4, draw.red5, draw.red6].forEach((n) => {
-        frequency[n] = (frequency[n] || 0) + 1;
-      });
-    });
-    return { frequency, totalDraws: mockDraws.length };
-  }),
-  getBlueBallFrequency: vi.fn(async () => {
-    const frequency: Record<number, number> = {};
-    for (let i = 1; i <= 16; i++) frequency[i] = 0;
-    mockDraws.forEach((draw) => {
-      frequency[draw.blue] = (frequency[draw.blue] || 0) + 1;
-    });
-    return { frequency, totalDraws: mockDraws.length };
-  }),
-  getNumberTrend: vi.fn(async (limit: number) => mockDraws.slice(0, limit)),
-  getLotteryStats: vi.fn(async () => ({
-    totalDraws: mockDraws.length,
-    latestDraw: mockDraws[0] ?? null,
-    dateRange: mockDraws.length > 0 ? { from: mockDraws[mockDraws.length - 1].drawDate, to: mockDraws[0].drawDate } : null,
+}));
+
+vi.mock("./lotteryDataService", () => ({
+  loadLotteryDataset: vi.fn(async () => ({
+    draws: mockDraws.map((draw) => ({
+      drawNumber: draw.drawNumber,
+      drawDate: draw.drawDate.toISOString().slice(0, 10),
+      red1: draw.red1,
+      red2: draw.red2,
+      red3: draw.red3,
+      red4: draw.red4,
+      red5: draw.red5,
+      red6: draw.red6,
+      blue: draw.blue,
+    })),
+    source: "database",
+    sourceLabel: "测试数据库",
+    fetchedAt: "2026-08-22T00:00:00.000Z",
+    databaseRecords: mockDraws.length,
+    sufficientForLongWindow: false,
   })),
-  getMissingAnalysis: vi.fn(async () => ({ red: {}, blue: {}, drawCount: 0 })),
 }));
 
 function createAuthContext(): TrpcContext {
@@ -226,26 +222,17 @@ describe("lottery API", () => {
     expect(result.pagination).toBeDefined();
   });
 
-  it("should get red ball frequency", async () => {
+  it("should provide unified analysis from the shared historical dataset", async () => {
     const ctx = createPublicContext();
     const caller = appRouter.createCaller(ctx);
 
-    const result = await caller.lottery.redBallFrequency();
+    const result = await caller.lottery.analysis({ trendLimit: 50 });
 
-    expect(result).toBeDefined();
-    expect(result.frequency).toBeDefined();
-    expect(result.totalDraws).toBeDefined();
-  });
-
-  it("should get blue ball frequency", async () => {
-    const ctx = createPublicContext();
-    const caller = appRouter.createCaller(ctx);
-
-    const result = await caller.lottery.blueBallFrequency();
-
-    expect(result).toBeDefined();
-    expect(result.frequency).toBeDefined();
-    expect(result.totalDraws).toBeDefined();
+    expect(result.stats.totalDraws).toBe(0);
+    expect(result.redFrequency.frequency[1]).toBe(0);
+    expect(result.blueFrequency.frequency[1]).toBe(0);
+    expect(result.trend).toEqual([]);
+    expect(result.dataset.sourceLabel).toBe("测试数据库");
   });
 
   it("should delete a lottery draw", async () => {
