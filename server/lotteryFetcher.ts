@@ -25,6 +25,20 @@ export interface DataSourceAdapter {
   fetchRecent: (limit: number) => Promise<FetchedLotteryData[]>;
 }
 
+export interface LotterySourceCatalogItem {
+  id: LotteryDataSourceId;
+  label: string;
+  modes: Array<"full" | "incremental">;
+}
+
+export interface LotterySourceHealth extends LotterySourceCatalogItem {
+  status: "healthy" | "degraded";
+  checkedAt: string;
+  latencyMs: number;
+  validRecords: number;
+  error: string | null;
+}
+
 const HEADERS = {
   "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
   Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -177,6 +191,57 @@ const cwlAdapter: DataSourceAdapter = {
 // ------------------------------------------------------------------
 
 const adapters = [archive17500Adapter, fiveHundredAdapter, cwlAdapter];
+const SOURCE_HEALTH_TTL_MS = 10 * 60 * 1000;
+let sourceHealthCache: { expiresAt: number; result: LotterySourceHealth[] } | null = null;
+
+export function getLotterySourceCatalog(): LotterySourceCatalogItem[] {
+  return adapters.map((adapter) => ({
+    id: adapter.id,
+    label: adapter.label,
+    modes: [
+      ...(adapter.supportsFull ? ["full" as const] : []),
+      ...(adapter.supportsRecent ? ["incremental" as const] : []),
+    ],
+  }));
+}
+
+/**
+ * Performs a bounded, cached capability probe. It is deliberately separate from data loading so the UI can inspect sources without coupling view rendering to external requests.
+ */
+export async function probeLotterySources(force = false): Promise<LotterySourceHealth[]> {
+  const now = Date.now();
+  if (!force && sourceHealthCache && sourceHealthCache.expiresAt > now) return sourceHealthCache.result;
+
+  const result = await Promise.all(adapters.map(async (adapter): Promise<LotterySourceHealth> => {
+    const startedAt = Date.now();
+    try {
+      const records = await retryFetch(
+        () => adapter.supportsRecent ? adapter.fetchRecent(5) : adapter.fetchFull(),
+        1
+      );
+      return {
+        ...getLotterySourceCatalog().find((source) => source.id === adapter.id)!,
+        status: records.length > 0 ? "healthy" : "degraded",
+        checkedAt: new Date().toISOString(),
+        latencyMs: Date.now() - startedAt,
+        validRecords: records.length,
+        error: records.length > 0 ? null : "来源返回空记录",
+      };
+    } catch (error) {
+      return {
+        ...getLotterySourceCatalog().find((source) => source.id === adapter.id)!,
+        status: "degraded",
+        checkedAt: new Date().toISOString(),
+        latencyMs: Date.now() - startedAt,
+        validRecords: 0,
+        error: error instanceof Error ? error.message.slice(0, 160) : "来源请求失败",
+      };
+    }
+  }));
+
+  sourceHealthCache = { expiresAt: now + SOURCE_HEALTH_TTL_MS, result };
+  return result;
+}
 
 export async function fetchRecentLotteryDataDetailed(count = 30): Promise<LotteryFetchResult | null> {
   const recentAdapters = adapters.filter(a => a.supportsRecent);

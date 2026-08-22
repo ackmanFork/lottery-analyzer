@@ -2,6 +2,7 @@ import { z } from "zod";
 import { adminProcedure, publicProcedure, router } from "./_core/trpc";
 import * as db from "./db";
 import { clearLotteryDatasetCache, getLotteryDataPlatformOverview } from "./lotteryDataService";
+import { getLotterySourceCatalog, probeLotterySources } from "./lotteryFetcher";
 import { runLotterySync } from "./lotterySyncService";
 
 export const dataPlatformRouter = router({
@@ -14,6 +15,7 @@ export const dataPlatformRouter = router({
         manualSyncAvailable: Boolean(process.env.DATABASE_URL),
         scheduledSyncReady: Boolean(process.env.DATABASE_URL),
         scheduledSyncConfigured: overview.schedule.configured,
+        sourceCatalog: getLotterySourceCatalog(),
       },
       methodology: {
         completeness: "按每个自然年已观测的最小与最大期号区间计算内部连续性，不虚构未来期数。",
@@ -21,6 +23,10 @@ export const dataPlatformRouter = router({
       },
     };
   }),
+
+  sourceHealth: adminProcedure
+    .input(z.object({ force: z.boolean().optional().default(false) }))
+    .query(({ input }) => probeLotterySources(input.force)),
 
   bindSchedule: adminProcedure
     .input(

@@ -53,6 +53,11 @@ export default function DataCenter() {
     refetchInterval: (query) => query.state.data?.runtime.running ? 3_000 : false,
   });
 
+  const sourceHealth = trpc.dataPlatform.sourceHealth.useQuery(
+    { force: false },
+    { enabled: false, retry: false, staleTime: 10 * 60_000 }
+  );
+
   const sync = trpc.dataPlatform.sync.useMutation({
     onSuccess: async (result) => {
       toast.success(
@@ -211,6 +216,36 @@ export default function DataCenter() {
                 <SourceRow label="同步运行" value={data.runtime.running ? `${data.runtime.mode === "full" ? "全量" : "增量"}同步中` : "空闲"} active={!data.runtime.running} />
                 <SourceRow label="周期任务" value={data.schedule.configured ? `${data.schedule.cronExpression} UTC` : "部署后待绑定"} active={data.schedule.configured && data.schedule.enabled} />
                 <SourceRow label="回调入口" value={data.schedule.callbackPath} active={data.capabilities.scheduledSyncReady} />
+              </div>
+              <div className="mt-5 rounded-xl border border-white/10 bg-white/5 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-semibold">来源注册表</p>
+                    <p className="mt-1 text-xs text-slate-300">解析、请求和同步分别解耦；新增来源无需改动同步编排。</p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="border-white/20 bg-white/5 text-white hover:bg-white/10 hover:text-white"
+                    disabled={!isAdmin || sourceHealth.isFetching}
+                    onClick={() => sourceHealth.refetch()}
+                  >
+                    {sourceHealth.isFetching ? <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" /> : <Activity className="mr-2 h-3.5 w-3.5" />}
+                    检测来源
+                  </Button>
+                </div>
+                <div className="mt-4 space-y-2">
+                  {data.capabilities.sourceCatalog.map((source) => {
+                    const health = sourceHealth.data?.find((item) => item.id === source.id);
+                    const label = health
+                      ? health.status === "healthy"
+                        ? `${health.latencyMs}ms · ${health.validRecords.toLocaleString("zh-CN")} 条`
+                        : health.error ?? "不可用"
+                      : source.modes.map((mode) => mode === "full" ? "全量" : "增量").join(" / ");
+                    return <SourceRow key={source.id} label={source.label} value={label} active={health ? health.status === "healthy" : true} />;
+                  })}
+                </div>
+                {!isAdmin ? <p className="mt-3 text-xs text-slate-300">来源探测会产生外部请求，仅向管理员开放。</p> : null}
               </div>
               {!data.capabilities.databaseAvailable ? (
                 <div className="mt-5 rounded-xl border border-amber-300/20 bg-amber-300/10 p-4 text-xs leading-5 text-amber-100">
