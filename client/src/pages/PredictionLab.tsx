@@ -345,10 +345,11 @@ export default function PredictionLab() {
                       <span className="mx-1 self-center text-muted-foreground/40">+</span>
                       <Ball number={item.topBlue[0]?.number ?? 1} type="blue" size="sm" />
                     </div>
-                    <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl bg-muted/50 p-3 text-center">
+                    <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl bg-muted/50 p-3 text-center sm:grid-cols-4">
                       <MiniMetric label="平均红球" value={item.backtest ? item.backtest.averageRedHits.toFixed(3) : "-"} />
                       <MiniMetric label="2+ 红球率" value={item.backtest ? formatRate(item.backtest.twoPlusRedRate) : "-"} />
                       <MiniMetric label="Brier" value={item.backtest ? item.backtest.redBrierScore.toFixed(4) : "-"} />
+                      <MiniMetric label="校准误差" value={item.backtest ? item.backtest.redCalibrationError.toFixed(4) : "-"} />
                     </div>
                     <div className="mt-4 flex gap-2 rounded-lg border border-dashed px-3 py-2 text-xs leading-5 text-muted-foreground">
                       <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -466,6 +467,32 @@ export default function PredictionLab() {
                       ))}
                     </tbody>
                   </table>
+                </div>
+                <div className="mt-5 grid gap-3 lg:grid-cols-2">
+                  {multiWindowData.diagnostics.map((diagnostic) => {
+                    const tone = diagnostic.verdict === "存在一致性迹象"
+                      ? "border-emerald-200 bg-emerald-50/70"
+                      : diagnostic.verdict === "结果对窗口敏感"
+                        ? "border-amber-200 bg-amber-50/70"
+                        : "border-slate-200 bg-slate-50";
+                    return (
+                      <article key={diagnostic.id} className={`rounded-xl border p-4 ${tone}`}>
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="text-sm font-bold">{diagnostic.label}</p>
+                            <p className="mt-1 text-xs text-muted-foreground">跨窗口研究诊断，不代表未来预测能力。</p>
+                          </div>
+                          <span className="rounded-full border border-foreground/10 bg-white/75 px-2 py-1 text-xs font-semibold">{diagnostic.verdict}</span>
+                        </div>
+                        <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+                          <MiniMetric label="正提升" value={`${diagnostic.positiveLiftWindows}/${diagnostic.testedWindows}`} />
+                          <MiniMetric label="Brier 较优" value={`${diagnostic.brierWinWindows}/${diagnostic.testedWindows}`} />
+                          <MiniMetric label="校准较优" value={`${diagnostic.calibrationWinWindows}/${diagnostic.testedWindows}`} />
+                        </div>
+                        <p className="mt-3 text-xs leading-5 text-muted-foreground">命中差异区间：{diagnostic.liftRange.min > 0 ? "+" : ""}{diagnostic.liftRange.min.toFixed(3)} 至 {diagnostic.liftRange.max > 0 ? "+" : ""}{diagnostic.liftRange.max.toFixed(3)}</p>
+                      </article>
+                    );
+                  })}
                 </div>
                 <div className="mt-4 grid gap-3 md:grid-cols-3">
                   <MiniMetric label="活跃历史样本" value={`${multiWindowData.totalDraws} 期`} />

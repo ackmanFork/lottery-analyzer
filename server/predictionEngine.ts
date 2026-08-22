@@ -50,6 +50,8 @@ export interface ModelBacktestResult {
   blueHitRate: number;
   redBrierScore: number;
   blueBrierScore: number;
+  redCalibrationError: number;
+  blueCalibrationError: number;
   liftVsUniform: number;
 }
 
@@ -571,6 +573,23 @@ function brierScore(probabilities: number[], actual: Set<number>, max: number) {
   return total / max;
 }
 
+/** Expected calibration error (ECE) across probability buckets; lower values indicate probabilities that better match historical outcomes. */
+function calibrationError(probabilities: number[], actual: Set<number>, max: number, buckets = 5) {
+  const bins = Array.from({ length: buckets }, () => ({ count: 0, predicted: 0, observed: 0 }));
+  for (let number = 1; number <= max; number++) {
+    const probability = clamp(probabilities[number], 0, 1);
+    const index = Math.min(buckets - 1, Math.floor(probability * buckets));
+    const bin = bins[index];
+    bin.count += 1;
+    bin.predicted += probability;
+    bin.observed += actual.has(number) ? 1 : 0;
+  }
+  return bins.reduce((total, bin) => {
+    if (bin.count === 0) return total;
+    return total + (bin.count / max) * Math.abs(bin.predicted / bin.count - bin.observed / bin.count);
+  }, 0);
+}
+
 function createEmptyAccumulator(id: PredictionModelId | "uniform", label: string) {
   return {
     id,
@@ -582,6 +601,8 @@ function createEmptyAccumulator(id: PredictionModelId | "uniform", label: string
     blueHits: 0,
     redBrier: 0,
     blueBrier: 0,
+    redCalibration: 0,
+    blueCalibration: 0,
   };
 }
 
@@ -601,6 +622,8 @@ function finalizeBacktest(
     blueHitRate: round(accumulator.blueHits / tested, 4),
     redBrierScore: round(accumulator.redBrier / tested, 5),
     blueBrierScore: round(accumulator.blueBrier / tested, 5),
+    redCalibrationError: round(accumulator.redCalibration / tested, 5),
+    blueCalibrationError: round(accumulator.blueCalibration / tested, 5),
     liftVsUniform: round(averageRedHits - baselineAverage, 3),
   };
 }
@@ -638,6 +661,8 @@ export function runBacktest(drawsInput: LotteryDrawLike[], trainingWindow: numbe
       accumulator.blueHits += predictedBlue === actual.blue ? 1 : 0;
       accumulator.redBrier += brierScore(snapshot.red[id], actualReds, RED_MAX);
       accumulator.blueBrier += brierScore(snapshot.blue[id], actualBlue, BLUE_MAX);
+      accumulator.redCalibration += calibrationError(snapshot.red[id], actualReds, RED_MAX);
+      accumulator.blueCalibration += calibrationError(snapshot.blue[id], actualBlue, BLUE_MAX);
     }
 
     const baselineRandom = seededRandom(seed + testIndex * 7919);
@@ -654,6 +679,8 @@ export function runBacktest(drawsInput: LotteryDrawLike[], trainingWindow: numbe
     baselineAccumulator.blueHits += baselineBlue === actual.blue ? 1 : 0;
     baselineAccumulator.redBrier += brierScore(uniformRed, actualReds, RED_MAX);
     baselineAccumulator.blueBrier += brierScore(uniformBlue, actualBlue, BLUE_MAX);
+    baselineAccumulator.redCalibration += calibrationError(uniformRed, actualReds, RED_MAX);
+    baselineAccumulator.blueCalibration += calibrationError(uniformBlue, actualBlue, BLUE_MAX);
   }
 
   const baseline = finalizeBacktest(baselineAccumulator);
@@ -669,6 +696,21 @@ export interface MultiWindowModelSummary {
   averageLiftVsUniform: number;
   averageRedBrierScore: number;
   averageBlueBrierScore: number;
+  averageRedCalibrationError: number;
+  averageBlueCalibrationError: number;
+}
+
+export interface ModelResearchDiagnostic {
+  id: PredictionModelId;
+  label: string;
+  testedWindows: number;
+  positiveLiftWindows: number;
+  brierWinWindows: number;
+  calibrationWinWindows: number;
+  averageLiftVsUniform: number;
+  liftRange: { min: number; max: number };
+  verdict: "窗口不足" | "未观察到稳定优势" | "结果对窗口敏感" | "存在一致性迹象";
+  evidence: string[];
 }
 
 export interface MultiWindowBacktestResult {
@@ -681,6 +723,7 @@ export interface MultiWindowBacktestResult {
     results: ModelBacktestResult[];
   }>;
   stability: MultiWindowModelSummary[];
+  diagnostics: ModelResearchDiagnostic[];
 }
 
 export function runMultiWindowBacktest(
@@ -701,27 +744,62 @@ export function runMultiWindowBacktest(
       };
     });
 
-  const stability = getPredictionModels().map((plugin) => {
-    const values = windows
-      .map((window) => window.results.find((result) => result.id === plugin.id))
-      .filter((result): result is ModelBacktestResult => Boolean(result && result.testedDraws > 0));
+  const evidence = getPredictionModels().map((plugin) => {
+    const pairs = windows.flatMap((window) => {
+      const result = window.results.find((item) => item.id === plugin.id);
+      return result && result.testedDraws > 0 ? [{ result, baseline: window.baseline }] : [];
+    });
+    const values = pairs.map((pair) => pair.result);
     const divisor = Math.max(values.length, 1);
-    return {
+    const positiveLiftWindows = values.filter((value) => value.liftVsUniform > 0).length;
+    const brierWinWindows = pairs.filter(({ result, baseline }) => result.redBrierScore < baseline.redBrierScore).length;
+    const calibrationWinWindows = pairs.filter(({ result, baseline }) => result.redCalibrationError < baseline.redCalibrationError).length;
+    const lifts = values.map((value) => value.liftVsUniform);
+    const minLift = lifts.length > 0 ? Math.min(...lifts) : 0;
+    const maxLift = lifts.length > 0 ? Math.max(...lifts) : 0;
+    let verdict: ModelResearchDiagnostic["verdict"];
+    if (values.length < 2) verdict = "窗口不足";
+    else if (positiveLiftWindows === values.length && brierWinWindows >= Math.ceil(values.length * 0.75)) verdict = "存在一致性迹象";
+    else if (positiveLiftWindows <= Math.floor(values.length / 2) && brierWinWindows <= Math.floor(values.length / 2)) verdict = "未观察到稳定优势";
+    else verdict = "结果对窗口敏感";
+
+    const summary = {
       id: plugin.id,
       label: plugin.label,
       testedWindows: values.length,
-      positiveLiftWindows: values.filter((value) => value.liftVsUniform > 0).length,
-      averageLiftVsUniform: round(values.reduce((sum, value) => sum + value.liftVsUniform, 0) / divisor, 3),
+      positiveLiftWindows,
+      averageLiftVsUniform: round(lifts.reduce((sum, value) => sum + value, 0) / divisor, 3),
       averageRedBrierScore: round(values.reduce((sum, value) => sum + value.redBrierScore, 0) / divisor, 5),
       averageBlueBrierScore: round(values.reduce((sum, value) => sum + value.blueBrierScore, 0) / divisor, 5),
+      averageRedCalibrationError: round(values.reduce((sum, value) => sum + value.redCalibrationError, 0) / divisor, 5),
+      averageBlueCalibrationError: round(values.reduce((sum, value) => sum + value.blueCalibrationError, 0) / divisor, 5),
     } satisfies MultiWindowModelSummary;
+
+    const diagnostic = {
+      id: plugin.id,
+      label: plugin.label,
+      testedWindows: values.length,
+      positiveLiftWindows,
+      brierWinWindows,
+      calibrationWinWindows,
+      averageLiftVsUniform: summary.averageLiftVsUniform,
+      liftRange: { min: round(minLift, 3), max: round(maxLift, 3) },
+      verdict,
+      evidence: [
+        `红球平均命中相对随机基线为正的窗口：${positiveLiftWindows}/${values.length}`,
+        `红球 Brier 分数优于随机基线的窗口：${brierWinWindows}/${values.length}`,
+        `红球校准误差低于随机基线的窗口：${calibrationWinWindows}/${values.length}`,
+      ],
+    } satisfies ModelResearchDiagnostic;
+    return { summary, diagnostic };
   });
 
   return {
     totalDraws: drawsInput.length,
     requestedTestDraws: requestedDraws,
     windows,
-    stability,
+    stability: evidence.map((item) => item.summary),
+    diagnostics: evidence.map((item) => item.diagnostic),
   };
 }
 

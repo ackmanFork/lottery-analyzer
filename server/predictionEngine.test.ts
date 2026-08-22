@@ -94,6 +94,8 @@ describe("prediction engine", () => {
     expect(result.backtest.results).toHaveLength(getPredictionModels().length);
     expect(result.backtest.results.every((item) => item.testedDraws === 55)).toBe(true);
     expect(result.backtest.results.every((item) => item.redBrierScore >= 0)).toBe(true);
+    expect(result.backtest.baseline.redCalibrationError).toBeGreaterThanOrEqual(0);
+    expect(result.backtest.results.every((item) => item.redCalibrationError >= 0 && item.blueCalibrationError >= 0)).toBe(true);
   });
 
   it("runs every registered model across multiple training windows", () => {
@@ -103,6 +105,11 @@ describe("prediction engine", () => {
     expect(result.windows.every((window) => window.testedDraws === 30)).toBe(true);
     expect(result.stability).toHaveLength(getPredictionModels().length);
     expect(result.stability.every((model) => model.testedWindows === 2)).toBe(true);
+    expect(result.stability.every((model) => model.averageRedCalibrationError >= 0)).toBe(true);
+    expect(result.diagnostics).toHaveLength(getPredictionModels().length);
+    expect(result.diagnostics.every((model) => model.testedWindows === 2)).toBe(true);
+    expect(result.diagnostics.every((model) => model.evidence.length === 3)).toBe(true);
+    expect(result.diagnostics.every((model) => model.liftRange.min <= model.liftRange.max)).toBe(true);
   });
 
   it("returns a bounded structural checkup profile", () => {
