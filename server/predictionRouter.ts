@@ -1,8 +1,6 @@
 import { z } from "zod";
 import { publicProcedure, router } from "./_core/trpc";
-import * as db from "./db";
-import { fetchRecentLotteryData } from "./lotteryFetcher";
-import { SSQ_RECENT_REAL_SNAPSHOT } from "./data/ssqRecentSnapshot";
+import { loadLotteryDataset } from "./lotteryDataService";
 import {
   evaluateCombination,
   runPredictionLab,
@@ -10,59 +8,14 @@ import {
 } from "./predictionEngine";
 
 const predictionModelSchema = z.enum(["bayesian", "recency", "omission", "ensemble"]);
-const FALLBACK_CACHE_TTL_MS = 10 * 60 * 1000;
-let fallbackCache: {
-  expiresAt: number;
-  draws: Awaited<ReturnType<typeof fetchRecentLotteryData>>;
-  source: "official_live" | "real_snapshot";
-  sourceLabel: string;
-} | null = null;
-
 async function loadPredictionDraws() {
-  if (!process.env.DATABASE_URL) {
-    const source = "real_snapshot" as const;
-    const sourceLabel = "内置真实开奖快照（2026-08-22）";
-    fallbackCache = {
-      expiresAt: Date.now() + FALLBACK_CACHE_TTL_MS,
-      draws: SSQ_RECENT_REAL_SNAPSHOT,
-      source,
-      sourceLabel,
-    };
-    return { draws: SSQ_RECENT_REAL_SNAPSHOT, source, sourceLabel };
-  }
-
-  try {
-    const databaseDraws = await db.getAllLotteryDraws("date", "asc");
-    if (databaseDraws.length > 0) {
-      return { draws: databaseDraws, source: "database" as const, sourceLabel: "站内历史数据库" };
-    }
-  } catch (error) {
-    console.warn("[PredictionLab] Database unavailable, falling back to official public data:", error);
-  }
-
-  const now = Date.now();
-  if (fallbackCache && fallbackCache.expiresAt > now) {
-    return {
-      draws: fallbackCache.draws,
-      source: fallbackCache.source,
-      sourceLabel: `${fallbackCache.sourceLabel}（缓存）`,
-    };
-  }
-
-  const onlineDraws = await fetchRecentLotteryData(100);
-  const fallbackDraws = onlineDraws.length > 0 ? onlineDraws : SSQ_RECENT_REAL_SNAPSHOT;
-  const source = onlineDraws.length > 0 ? ("official_live" as const) : ("real_snapshot" as const);
-  const sourceLabel = onlineDraws.length > 0 ? "公开历史数据（500 数据页）" : "内置真实开奖快照（2026-08-22）";
-  fallbackCache = {
-    expiresAt: now + FALLBACK_CACHE_TTL_MS,
-    draws: fallbackDraws,
-    source,
-    sourceLabel,
-  };
+  const dataset = await loadLotteryDataset();
   return {
-    draws: fallbackDraws,
-    source,
-    sourceLabel,
+    draws: dataset.draws,
+    source: dataset.source,
+    sourceLabel: dataset.sourceLabel,
+    fetchedAt: dataset.fetchedAt,
+    sufficientForLongWindow: dataset.sufficientForLongWindow,
   };
 }
 
@@ -83,7 +36,7 @@ export const predictionRouter = router({
       })
     )
     .query(async ({ input }) => {
-      const { draws, source, sourceLabel } = await loadPredictionDraws();
+      const { draws, source, sourceLabel, fetchedAt, sufficientForLongWindow } = await loadPredictionDraws();
       const result = runPredictionLab(draws, {
         ...input,
         model: input.model as PredictionModelId,
@@ -94,6 +47,8 @@ export const predictionRouter = router({
           ...result.sample,
           source,
           sourceLabel,
+          fetchedAt,
+          sufficientForLongWindow,
         },
       };
     }),

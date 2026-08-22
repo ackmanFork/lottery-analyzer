@@ -47,9 +47,40 @@ export const lotteryDraws = mysqlTable("lottery_draws", {
   red6: int("red6").notNull(),
   /** 蓝球（1-16） */
   blue: int("blue").notNull(),
+  /** 数据来源标识，用于追踪全量/增量同步来源 */
+  source: varchar("source", { length: 32 }).default("manual").notNull(),
+  /** 上游记录最后一次同步时间 */
+  sourceUpdatedAt: timestamp("sourceUpdatedAt").defaultNow().notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
 
 export type LotteryDraw = typeof lotteryDraws.$inferSelect;
 export type InsertLotteryDraw = typeof lotteryDraws.$inferInsert;
+
+/**
+ * 数据同步运行记录。同步服务幂等，运行表用于可观测、失败定位和产品展示。
+ */
+export const lotterySyncRuns = mysqlTable("lottery_sync_runs", {
+  id: int("id").autoincrement().primaryKey(),
+  mode: mysqlEnum("mode", ["full", "incremental"]).notNull(),
+  trigger: mysqlEnum("trigger", ["manual", "scheduled", "system"]).notNull(),
+  status: mysqlEnum("status", ["running", "success", "partial", "failed"]).default("running").notNull(),
+  source: varchar("source", { length: 32 }),
+  sourceLabel: varchar("sourceLabel", { length: 128 }),
+  fetchedCount: int("fetchedCount").default(0).notNull(),
+  validCount: int("validCount").default(0).notNull(),
+  insertedCount: int("insertedCount").default(0).notNull(),
+  updatedCount: int("updatedCount").default(0).notNull(),
+  unchangedCount: int("unchangedCount").default(0).notNull(),
+  invalidCount: int("invalidCount").default(0).notNull(),
+  conflictCount: int("conflictCount").default(0).notNull(),
+  qualityScoreTenths: int("qualityScoreTenths"),
+  errorSummary: text("errorSummary"),
+  startedAt: timestamp("startedAt").defaultNow().notNull(),
+  completedAt: timestamp("completedAt"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export type LotterySyncRun = typeof lotterySyncRuns.$inferSelect;
+export type InsertLotterySyncRun = typeof lotterySyncRuns.$inferInsert;

@@ -1,21 +1,24 @@
 import axios from 'axios';
 import * as cheerio from 'cheerio';
+import {
+  normalizeLotteryData,
+  validateLotteryData,
+  type LotteryDataSourceId,
+  type LotteryDrawData,
+} from './lotteryData';
 
 /**
  * 双色球数据抓取服务
  * 支持多数据源抓取，自动容错切换
  */
 
-export interface FetchedLotteryData {
-  drawNumber: string;
-  drawDate: string;
-  red1: number;
-  red2: number;
-  red3: number;
-  red4: number;
-  red5: number;
-  red6: number;
-  blue: number;
+export type FetchedLotteryData = LotteryDrawData;
+
+export interface LotteryFetchResult {
+  source: LotteryDataSourceId;
+  sourceLabel: string;
+  records: FetchedLotteryData[];
+  fetchedAt: string;
 }
 
 const HEADERS = {
@@ -53,26 +56,41 @@ export async function fetchLatestLotteryData(): Promise<FetchedLotteryData | nul
 /**
  * 批量抓取最近 N 期开奖数据
  */
-export async function fetchRecentLotteryData(count: number = 30): Promise<FetchedLotteryData[]> {
-  const fetchers = [
-    () => fetchMultipleFrom500(count),
-    () => fetchMultipleFromCwl(count),
+export async function fetchRecentLotteryDataDetailed(count: number = 30): Promise<LotteryFetchResult | null> {
+  const fetchers: Array<{
+    source: LotteryDataSourceId;
+    sourceLabel: string;
+    fetch: () => Promise<FetchedLotteryData[]>;
+  }> = [
+    { source: 'five_hundred', sourceLabel: '500 历史数据页', fetch: () => fetchMultipleFrom500(count) },
+    { source: 'cwl', sourceLabel: '中国福利彩票开奖接口', fetch: () => fetchMultipleFromCwl(count) },
   ];
 
-  for (const fetcher of fetchers) {
+  for (const source of fetchers) {
     try {
-      const results = await fetcher();
-      if (results.length > 0) return results;
+      const records = await source.fetch();
+      if (records.length > 0) {
+        return {
+          source: source.source,
+          sourceLabel: source.sourceLabel,
+          records,
+          fetchedAt: new Date().toISOString(),
+        };
+      }
     } catch (error) {
       console.warn(
-        '[LotteryFetcher] Batch source failed:',
+        `[LotteryFetcher] Batch source ${source.source} failed:`,
         error instanceof Error ? error.message : error
       );
     }
   }
 
   console.error('[LotteryFetcher] All batch sources failed');
-  return [];
+  return null;
+}
+
+export async function fetchRecentLotteryData(count: number = 30): Promise<FetchedLotteryData[]> {
+  return (await fetchRecentLotteryDataDetailed(count))?.records ?? [];
 }
 
 /**
@@ -287,20 +305,117 @@ async function fetchFromLecai(): Promise<FetchedLotteryData | null> {
 /**
  * 校验抓取到的数据是否合法
  */
-function validateLotteryData(data: FetchedLotteryData): boolean {
-  const reds = [data.red1, data.red2, data.red3, data.red4, data.red5, data.red6];
+export function parse17500Archive(text: string): FetchedLotteryData[] {
+  const records: FetchedLotteryData[] = [];
+  const lines = text.split(/\r?\n/);
 
-  // 检查红球范围
-  if (reds.some(n => n < 1 || n > 33 || !Number.isInteger(n))) return false;
+  for (const line of lines) {
+    const fields = line.trim().split(/\s+/);
+    if (fields.length < 9 || !/^20\d{5}$/.test(fields[0])) continue;
+    const entry = normalizeLotteryData({
+      drawNumber: fields[0],
+      drawDate: fields[1],
+      red1: Number(fields[2]),
+      red2: Number(fields[3]),
+      red3: Number(fields[4]),
+      red4: Number(fields[5]),
+      red5: Number(fields[6]),
+      red6: Number(fields[7]),
+      blue: Number(fields[8]),
+    });
+    if (validateLotteryData(entry)) records.push(entry);
+  }
 
-  // 检查红球不重复
-  if (new Set(reds).size !== 6) return false;
+  return records;
+}
 
-  // 检查蓝球范围
-  if (data.blue < 1 || data.blue > 16 || !Number.isInteger(data.blue)) return false;
+export function parse500HistoryHtml(html: string, count?: number): FetchedLotteryData[] {
+  const $ = cheerio.load(html);
+  const records: FetchedLotteryData[] = [];
+  const rows = $('#tdata tr').length > 0 ? $('#tdata tr') : $('table tbody tr');
 
-  // 检查期号非空
-  if (!data.drawNumber || data.drawNumber.trim() === '') return false;
+  rows.each((_, row) => {
+    if (count && records.length >= count) return false;
+    const cells = $(row)
+      .find('td')
+      .map((__, cell) => $(cell).text().replace(/\s+/g, ' ').trim())
+      .get();
+    if (cells.length < 9 || !/^\d{5,7}$/.test(cells[0])) return;
+    const drawDate = cells.find((cell) => /^\d{4}-\d{2}-\d{2}$/.test(cell));
+    if (!drawDate) return;
+    const entry = normalizeLotteryData({
+      drawNumber: cells[0],
+      drawDate,
+      red1: Number(cells[1]),
+      red2: Number(cells[2]),
+      red3: Number(cells[3]),
+      red4: Number(cells[4]),
+      red5: Number(cells[5]),
+      red6: Number(cells[6]),
+      blue: Number(cells[7]),
+    });
+    if (validateLotteryData(entry)) records.push(entry);
+  });
 
-  return true;
+  return records;
+}
+
+async function fetchFullFrom17500(): Promise<FetchedLotteryData[]> {
+  const urls = ['https://e.17500.cn/getData/ssq.TXT', 'http://e.17500.cn/getData/ssq.TXT'];
+  let lastError: unknown;
+  for (const url of urls) {
+    try {
+      const response = await axios.get(url, {
+        headers: HEADERS,
+        timeout: 20000,
+        responseType: 'text',
+      });
+      const records = parse17500Archive(String(response.data));
+      if (records.length > 1000) return records;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('17500 archive unavailable');
+}
+
+async function fetchFullFrom500(): Promise<FetchedLotteryData[]> {
+  const currentYear = String(new Date().getUTCFullYear()).slice(2);
+  const url = 'https://datachart.500.com/ssq/history/newinc/history.php';
+  const response = await axios.get(url, {
+    params: { start: '03001', end: `${currentYear}999` },
+    headers: HEADERS,
+    timeout: 25000,
+    responseType: 'text',
+  });
+  return parse500HistoryHtml(String(response.data));
+}
+
+export async function fetchFullLotteryHistory(): Promise<LotteryFetchResult> {
+  const sources: Array<{
+    source: LotteryDataSourceId;
+    sourceLabel: string;
+    fetch: () => Promise<FetchedLotteryData[]>;
+  }> = [
+    { source: 'archive_17500', sourceLabel: '17500 全量历史文本', fetch: fetchFullFrom17500 },
+    { source: 'five_hundred', sourceLabel: '500 历史数据页', fetch: fetchFullFrom500 },
+  ];
+
+  for (const source of sources) {
+    try {
+      const records = await source.fetch();
+      if (records.length > 1000) {
+        return {
+          source: source.source,
+          sourceLabel: source.sourceLabel,
+          records,
+          fetchedAt: new Date().toISOString(),
+        };
+      }
+    } catch (error) {
+      console.warn(`[LotteryFetcher] Full source ${source.source} failed:`, error instanceof Error ? error.message : error);
+    }
+  }
+
+  throw new Error('所有全量历史数据源均不可用');
 }

@@ -1,6 +1,15 @@
-import { eq, desc, asc, sql, and, count } from "drizzle-orm";
+import { eq, desc, asc, sql, and, count, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
-import { InsertUser, users, lotteryDraws, InsertLotteryDraw, LotteryDraw } from "../drizzle/schema";
+import {
+  InsertUser,
+  users,
+  lotteryDraws,
+  InsertLotteryDraw,
+  LotteryDraw,
+  lotterySyncRuns,
+  InsertLotterySyncRun,
+} from "../drizzle/schema";
+import { drawSignature, normalizeLotteryData, type LotteryDataSourceId, type LotteryDrawData } from "./lotteryData";
 import { ENV } from "./_core/env";
 
 let _db: ReturnType<typeof drizzle> | null = null;
@@ -309,4 +318,133 @@ export async function getMissingAnalysis(limit: number = 50) {
     blue: blueMissing,
     drawCount: draws.length,
   };
+}
+
+
+// ========== 数据平台与同步运行 ==========
+
+export interface LotteryBatchUpsertResult {
+  inserted: number;
+  updated: number;
+  unchanged: number;
+}
+
+function databaseDrawToData(draw: LotteryDraw): LotteryDrawData {
+  return normalizeLotteryData({
+    drawNumber: draw.drawNumber,
+    drawDate: draw.drawDate instanceof Date ? draw.drawDate.toISOString().slice(0, 10) : String(draw.drawDate),
+    red1: draw.red1,
+    red2: draw.red2,
+    red3: draw.red3,
+    red4: draw.red4,
+    red5: draw.red5,
+    red6: draw.red6,
+    blue: draw.blue,
+  });
+}
+
+/**
+ * 按 drawNumber 批量幂等写入。先批量读取当前值用于精确计数，再使用数据库唯一键 upsert。
+ */
+export async function upsertLotteryDraws(
+  drawsInput: LotteryDrawData[],
+  source: LotteryDataSourceId,
+  chunkSize = 300
+): Promise<LotteryBatchUpsertResult> {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available");
+
+  const normalizedMap = new Map<string, LotteryDrawData>();
+  for (const draw of drawsInput) {
+    const normalized = normalizeLotteryData(draw);
+    normalizedMap.set(normalized.drawNumber, normalized);
+  }
+  const draws = Array.from(normalizedMap.values());
+  const result: LotteryBatchUpsertResult = { inserted: 0, updated: 0, unchanged: 0 };
+
+  for (let start = 0; start < draws.length; start += chunkSize) {
+    const chunk = draws.slice(start, start + chunkSize);
+    const drawNumbers = chunk.map((draw) => draw.drawNumber);
+    const existingRows = await database
+      .select()
+      .from(lotteryDraws)
+      .where(inArray(lotteryDraws.drawNumber, drawNumbers));
+    const existingByNumber = new Map(existingRows.map((draw) => [draw.drawNumber, draw]));
+
+    for (const draw of chunk) {
+      const existing = existingByNumber.get(draw.drawNumber);
+      if (!existing) {
+        result.inserted += 1;
+      } else if (drawSignature(databaseDrawToData(existing)) === drawSignature(draw)) {
+        result.unchanged += 1;
+      } else {
+        result.updated += 1;
+      }
+    }
+
+    const sourceUpdatedAt = new Date();
+    await database
+      .insert(lotteryDraws)
+      .values(
+        chunk.map((draw) => ({
+          ...draw,
+          drawDate: new Date(`${draw.drawDate}T00:00:00Z`),
+          source,
+          sourceUpdatedAt,
+        }))
+      )
+      .onDuplicateKeyUpdate({
+        set: {
+          drawDate: sql`VALUES(drawDate)`,
+          red1: sql`VALUES(red1)`,
+          red2: sql`VALUES(red2)`,
+          red3: sql`VALUES(red3)`,
+          red4: sql`VALUES(red4)`,
+          red5: sql`VALUES(red5)`,
+          red6: sql`VALUES(red6)`,
+          blue: sql`VALUES(blue)`,
+          source: sql`VALUES(source)`,
+          sourceUpdatedAt: sql`VALUES(sourceUpdatedAt)`,
+        },
+      });
+  }
+
+  return result;
+}
+
+export async function createLotterySyncRun(
+  input: Pick<InsertLotterySyncRun, "mode" | "trigger">
+): Promise<number> {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available");
+  const insert = await database.insert(lotterySyncRuns).values({ ...input, status: "running" });
+  return Number(insert[0].insertId);
+}
+
+export async function completeLotterySyncRun(
+  id: number,
+  update: Partial<Omit<InsertLotterySyncRun, "id" | "mode" | "trigger" | "startedAt" | "createdAt">>
+) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available");
+  await database
+    .update(lotterySyncRuns)
+    .set({ ...update, completedAt: update.completedAt ?? new Date() })
+    .where(eq(lotterySyncRuns.id, id));
+}
+
+export async function getRecentLotterySyncRuns(limit = 10) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available");
+  return database.select().from(lotterySyncRuns).orderBy(desc(lotterySyncRuns.startedAt)).limit(limit);
+}
+
+export async function getLotterySourceDistribution() {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available");
+  return database
+    .select({ source: lotteryDraws.source, total: count() })
+    .from(lotteryDraws)
+    .groupBy(lotteryDraws.source)
+    .orderBy(desc(count()));
 }
