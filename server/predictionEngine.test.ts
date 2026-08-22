@@ -3,9 +3,10 @@ import {
   buildProbabilitySnapshot,
   combinationCount,
   evaluateCombination,
+  getPredictionModels,
+  runMultiWindowBacktest,
   runPredictionLab,
   type LotteryDrawLike,
-  type PredictionModelId,
 } from "./predictionEngine";
 
 function createFixtureDraws(count = 240): LotteryDrawLike[] {
@@ -26,7 +27,6 @@ function createFixtureDraws(count = 240): LotteryDrawLike[] {
   });
 }
 
-const MODEL_IDS: PredictionModelId[] = ["bayesian", "recency", "omission", "ensemble"];
 
 describe("prediction engine", () => {
   it("calculates the official combination space exactly", () => {
@@ -37,7 +37,7 @@ describe("prediction engine", () => {
   it("normalizes red and blue inclusion probabilities for every model", () => {
     const snapshot = buildProbabilitySnapshot(createFixtureDraws());
 
-    for (const model of MODEL_IDS) {
+    for (const { id: model } of getPredictionModels()) {
       const redSum = snapshot.red[model].slice(1).reduce((sum, value) => sum + value, 0);
       const blueSum = snapshot.blue[model].slice(1).reduce((sum, value) => sum + value, 0);
 
@@ -91,9 +91,18 @@ describe("prediction engine", () => {
 
     expect(result.backtest.testedDraws).toBe(55);
     expect(result.backtest.baseline.id).toBe("uniform");
-    expect(result.backtest.results).toHaveLength(4);
+    expect(result.backtest.results).toHaveLength(getPredictionModels().length);
     expect(result.backtest.results.every((item) => item.testedDraws === 55)).toBe(true);
     expect(result.backtest.results.every((item) => item.redBrierScore >= 0)).toBe(true);
+  });
+
+  it("runs every registered model across multiple training windows", () => {
+    const result = runMultiWindowBacktest(createFixtureDraws(180), [50, 100, 100], 30);
+
+    expect(result.windows.map((window) => window.trainingWindow)).toEqual([50, 100]);
+    expect(result.windows.every((window) => window.testedDraws === 30)).toBe(true);
+    expect(result.stability).toHaveLength(getPredictionModels().length);
+    expect(result.stability.every((model) => model.testedWindows === 2)).toBe(true);
   });
 
   it("returns a bounded structural checkup profile", () => {

@@ -123,38 +123,114 @@ export interface PredictionLabResult {
   insights: string[];
 }
 
-const MODEL_META: Record<PredictionModelId, Omit<ModelSnapshot, "topRed" | "topBlue" | "confidence" | "sampleSize" | "backtest">> = {
-  bayesian: {
-    id: "bayesian",
-    label: "贝叶斯平滑频率",
-    shortLabel: "贝叶斯",
-    description: "用 Beta-Binomial 后验平滑长期频率，降低小样本和极端频次的误导。",
-    limitation: "主要描述长期样本，不擅长捕捉短期变化。",
-  },
-  recency: {
-    id: "recency",
-    label: "指数衰减近期动量",
-    shortLabel: "近期动量",
-    description: "对近期开奖记录赋予更高权重，默认半衰期为 24 期。",
-    limitation: "容易把随机波动误读为趋势，必须结合回测观察。",
-  },
-  omission: {
-    id: "omission",
-    label: "遗漏节奏指数",
-    shortLabel: "遗漏节奏",
-    description: "比较当前遗漏期数与理论平均间隔，用于观察等待时间的相对位置。",
-    limitation: "高遗漏不代表下一期条件概率更高，不能据此推导“该出了”。",
-  },
-  ensemble: {
-    id: "ensemble",
-    label: "多因子集成",
-    shortLabel: "集成模型",
-    description: "综合贝叶斯频率、近期动量、遗漏节奏与号码共现关系。",
-    limitation: "权重是产品参数而非自然定律，历史领先可能来自过拟合。",
-  },
-};
+type ModelMeta = Omit<ModelSnapshot, "topRed" | "topBlue" | "confidence" | "sampleSize" | "backtest">;
 
-const MODEL_IDS: PredictionModelId[] = ["bayesian", "recency", "omission", "ensemble"];
+export interface PredictionModelComputationContext {
+  draws: LotteryDrawLike[];
+  calculatedRed: Partial<Record<PredictionModelId, number[]>>;
+  calculatedBlue: Partial<Record<PredictionModelId, number[]>>;
+}
+
+export interface PredictionModelPlugin extends ModelMeta {
+  dependencies: PredictionModelId[];
+  calculate: (context: PredictionModelComputationContext) => { red: number[]; blue: number[] };
+}
+
+const predictionModelRegistry = new Map<PredictionModelId, PredictionModelPlugin>();
+
+export function registerPredictionModel(plugin: PredictionModelPlugin) {
+  if (predictionModelRegistry.has(plugin.id)) {
+    throw new Error(`Prediction model ${plugin.id} is already registered`);
+  }
+  predictionModelRegistry.set(plugin.id, plugin);
+}
+
+export function getPredictionModels() {
+  return Array.from(predictionModelRegistry.values());
+}
+
+export function getPredictionModel(id: PredictionModelId) {
+  const plugin = predictionModelRegistry.get(id);
+  if (!plugin) throw new Error(`Prediction model ${id} is not registered`);
+  return plugin;
+}
+
+function requireCalculated(
+  values: Partial<Record<PredictionModelId, number[]>>,
+  id: PredictionModelId
+) {
+  const result = values[id];
+  if (!result) throw new Error(`Prediction model dependency ${id} has not been calculated`);
+  return result;
+}
+
+registerPredictionModel({
+  id: "bayesian",
+  label: "贝叶斯平滑频率",
+  shortLabel: "贝叶斯",
+  description: "用 Beta-Binomial 后验平滑长期频率，降低小样本和极端频次的误导。",
+  limitation: "主要描述长期样本，不擅长捕捉短期变化。",
+  dependencies: [],
+  calculate: ({ draws }) => ({
+    red: calculateBayesian(draws, RED_MAX, "red"),
+    blue: calculateBayesian(draws, BLUE_MAX, "blue"),
+  }),
+});
+
+registerPredictionModel({
+  id: "recency",
+  label: "指数衰减近期动量",
+  shortLabel: "近期动量",
+  description: "对近期开奖记录赋予更高权重，默认半衰期为 24 期。",
+  limitation: "容易把随机波动误读为趋势，必须结合回测观察。",
+  dependencies: [],
+  calculate: ({ draws }) => ({
+    red: calculateRecency(draws, RED_MAX, "red"),
+    blue: calculateRecency(draws, BLUE_MAX, "blue"),
+  }),
+});
+
+registerPredictionModel({
+  id: "omission",
+  label: "遗漏节奏指数",
+  shortLabel: "遗漏节奏",
+  description: "比较当前遗漏期数与理论平均间隔，用于观察等待时间的相对位置。",
+  limitation: "高遗漏不代表下一期条件概率更高，不能据此推导“该出了”。",
+  dependencies: [],
+  calculate: ({ draws }) => ({
+    red: calculateOmission(draws, RED_MAX, "red").probabilities,
+    blue: calculateOmission(draws, BLUE_MAX, "blue").probabilities,
+  }),
+});
+
+registerPredictionModel({
+  id: "ensemble",
+  label: "多因子集成",
+  shortLabel: "集成模型",
+  description: "综合贝叶斯频率、近期动量、遗漏节奏与号码共现关系。",
+  limitation: "权重是产品参数而非自然定律，历史领先可能来自过拟合。",
+  dependencies: ["bayesian", "recency", "omission"],
+  calculate: ({ calculatedRed, calculatedBlue }) => {
+    const redBayesian = requireCalculated(calculatedRed, "bayesian");
+    const redRecency = requireCalculated(calculatedRed, "recency");
+    const redOmission = requireCalculated(calculatedRed, "omission");
+    const blueBayesian = requireCalculated(calculatedBlue, "bayesian");
+    const blueRecency = requireCalculated(calculatedBlue, "recency");
+    const blueOmission = requireCalculated(calculatedBlue, "omission");
+    const redRaw = emptyArray(RED_MAX);
+    const blueRaw = emptyArray(BLUE_MAX);
+    for (let number = 1; number <= RED_MAX; number++) {
+      redRaw[number] = redBayesian[number] * 0.42 + redRecency[number] * 0.38 + redOmission[number] * 0.2;
+    }
+    for (let number = 1; number <= BLUE_MAX; number++) {
+      blueRaw[number] = blueBayesian[number] * 0.46 + blueRecency[number] * 0.36 + blueOmission[number] * 0.18;
+    }
+    return {
+      red: normalizeToInclusion(redRaw, RED_MAX, RED_PICK),
+      blue: normalizeToInclusion(blueRaw, BLUE_MAX, 1),
+    };
+  },
+});
 const RED_MAX = 33;
 const BLUE_MAX = 16;
 const RED_PICK = 6;
@@ -324,47 +400,35 @@ function calculatePairLift(draws: LotteryDrawLike[]) {
   return lift;
 }
 
-export function buildProbabilitySnapshot(drawsInput: LotteryDrawLike[]): ProbabilitySnapshot {
+export function buildProbabilitySnapshot(
+  drawsInput: LotteryDrawLike[],
+  options: { includePairLift?: boolean } = {}
+): ProbabilitySnapshot {
   const draws = sortChronologically(drawsInput);
-  const redBayesian = calculateBayesian(draws, RED_MAX, "red");
-  const blueBayesian = calculateBayesian(draws, BLUE_MAX, "blue");
-  const redRecency = calculateRecency(draws, RED_MAX, "red");
-  const blueRecency = calculateRecency(draws, BLUE_MAX, "blue");
-  const redOmissionResult = calculateOmission(draws, RED_MAX, "red");
-  const blueOmissionResult = calculateOmission(draws, BLUE_MAX, "blue");
+  const calculatedRed: Partial<Record<PredictionModelId, number[]>> = {};
+  const calculatedBlue: Partial<Record<PredictionModelId, number[]>> = {};
 
-  const redEnsembleRaw = emptyArray(RED_MAX);
-  for (let number = 1; number <= RED_MAX; number++) {
-    redEnsembleRaw[number] =
-      redBayesian[number] * 0.42 +
-      redRecency[number] * 0.38 +
-      redOmissionResult.probabilities[number] * 0.2;
+  for (const plugin of getPredictionModels()) {
+    for (const dependency of plugin.dependencies) {
+      if (!calculatedRed[dependency] || !calculatedBlue[dependency]) {
+        throw new Error(`Prediction model ${plugin.id} requires unavailable dependency ${dependency}`);
+      }
+    }
+    const calculated = plugin.calculate({ draws, calculatedRed, calculatedBlue });
+    calculatedRed[plugin.id] = normalizeToInclusion(calculated.red, RED_MAX, RED_PICK);
+    calculatedBlue[plugin.id] = normalizeToInclusion(calculated.blue, BLUE_MAX, 1);
   }
 
-  const blueEnsembleRaw = emptyArray(BLUE_MAX);
-  for (let number = 1; number <= BLUE_MAX; number++) {
-    blueEnsembleRaw[number] =
-      blueBayesian[number] * 0.46 +
-      blueRecency[number] * 0.36 +
-      blueOmissionResult.probabilities[number] * 0.18;
-  }
-
+  const redMissing = calculateMissing(draws, RED_MAX, "red");
+  const blueMissing = calculateMissing(draws, BLUE_MAX, "blue");
   return {
-    red: {
-      bayesian: redBayesian,
-      recency: redRecency,
-      omission: redOmissionResult.probabilities,
-      ensemble: normalizeToInclusion(redEnsembleRaw, RED_MAX, RED_PICK),
-    },
-    blue: {
-      bayesian: blueBayesian,
-      recency: blueRecency,
-      omission: blueOmissionResult.probabilities,
-      ensemble: normalizeToInclusion(blueEnsembleRaw, BLUE_MAX, 1),
-    },
-    redMissing: redOmissionResult.missing,
-    blueMissing: blueOmissionResult.missing,
-    pairLift: calculatePairLift(draws),
+    red: calculatedRed as Record<PredictionModelId, number[]>,
+    blue: calculatedBlue as Record<PredictionModelId, number[]>,
+    redMissing,
+    blueMissing,
+    pairLift: options.includePairLift === false
+      ? Array.from({ length: RED_MAX + 1 }, () => emptyArray(RED_MAX, 1))
+      : calculatePairLift(draws),
   };
 }
 
@@ -541,13 +605,14 @@ function finalizeBacktest(
   };
 }
 
-function runBacktest(drawsInput: LotteryDrawLike[], trainingWindow: number, requestedDraws: number, seed: number) {
+export function runBacktest(drawsInput: LotteryDrawLike[], trainingWindow: number, requestedDraws: number, seed: number) {
   const draws = sortChronologically(drawsInput);
+  const modelPlugins = getPredictionModels();
   const availableTests = Math.max(draws.length - MIN_TRAINING_DRAWS, 0);
   const testCount = Math.min(requestedDraws, availableTests);
   const startIndex = draws.length - testCount;
   const accumulators = new Map<PredictionModelId, ReturnType<typeof createEmptyAccumulator>>(
-    MODEL_IDS.map((id) => [id, createEmptyAccumulator(id, MODEL_META[id].label)])
+    modelPlugins.map((plugin) => [plugin.id, createEmptyAccumulator(plugin.id, plugin.label)])
   );
   const baselineAccumulator = createEmptyAccumulator("uniform", "均匀随机基线");
 
@@ -558,9 +623,9 @@ function runBacktest(drawsInput: LotteryDrawLike[], trainingWindow: number, requ
     const actual = draws[testIndex];
     const actualReds = new Set(redNumbers(actual));
     const actualBlue = new Set([actual.blue]);
-    const snapshot = buildProbabilitySnapshot(training);
+    const snapshot = buildProbabilitySnapshot(training, { includePairLift: false });
 
-    for (const id of MODEL_IDS) {
+    for (const { id } of modelPlugins) {
       const accumulator = accumulators.get(id)!;
       const predictedReds = topNumbers(snapshot.red[id], RED_MAX, RED_PICK).map((item) => item.number);
       const predictedBlue = topNumbers(snapshot.blue[id], BLUE_MAX, 1)[0].number;
@@ -592,8 +657,72 @@ function runBacktest(drawsInput: LotteryDrawLike[], trainingWindow: number, requ
   }
 
   const baseline = finalizeBacktest(baselineAccumulator);
-  const results = MODEL_IDS.map((id) => finalizeBacktest(accumulators.get(id)!, baseline.averageRedHits));
+  const results = modelPlugins.map(({ id }) => finalizeBacktest(accumulators.get(id)!, baseline.averageRedHits));
   return { requestedDraws, testedDraws: baseline.testedDraws, baseline, results };
+}
+
+export interface MultiWindowModelSummary {
+  id: PredictionModelId;
+  label: string;
+  testedWindows: number;
+  positiveLiftWindows: number;
+  averageLiftVsUniform: number;
+  averageRedBrierScore: number;
+  averageBlueBrierScore: number;
+}
+
+export interface MultiWindowBacktestResult {
+  totalDraws: number;
+  requestedTestDraws: number;
+  windows: Array<{
+    trainingWindow: number;
+    testedDraws: number;
+    baseline: ModelBacktestResult;
+    results: ModelBacktestResult[];
+  }>;
+  stability: MultiWindowModelSummary[];
+}
+
+export function runMultiWindowBacktest(
+  drawsInput: LotteryDrawLike[],
+  trainingWindows: number[] = [50, 100, 200, 500],
+  requestedDraws = 60,
+  seed = BACKTEST_BASELINE_SEED
+): MultiWindowBacktestResult {
+  const windows = Array.from(new Set(trainingWindows.map((window) => clamp(Math.trunc(window), 30, 1000))))
+    .sort((a, b) => a - b)
+    .map((trainingWindow) => {
+      const result = runBacktest(drawsInput, trainingWindow, requestedDraws, seed);
+      return {
+        trainingWindow,
+        testedDraws: result.testedDraws,
+        baseline: result.baseline,
+        results: result.results,
+      };
+    });
+
+  const stability = getPredictionModels().map((plugin) => {
+    const values = windows
+      .map((window) => window.results.find((result) => result.id === plugin.id))
+      .filter((result): result is ModelBacktestResult => Boolean(result && result.testedDraws > 0));
+    const divisor = Math.max(values.length, 1);
+    return {
+      id: plugin.id,
+      label: plugin.label,
+      testedWindows: values.length,
+      positiveLiftWindows: values.filter((value) => value.liftVsUniform > 0).length,
+      averageLiftVsUniform: round(values.reduce((sum, value) => sum + value.liftVsUniform, 0) / divisor, 3),
+      averageRedBrierScore: round(values.reduce((sum, value) => sum + value.redBrierScore, 0) / divisor, 5),
+      averageBlueBrierScore: round(values.reduce((sum, value) => sum + value.blueBrierScore, 0) / divisor, 5),
+    } satisfies MultiWindowModelSummary;
+  });
+
+  return {
+    totalDraws: drawsInput.length,
+    requestedTestDraws: requestedDraws,
+    windows,
+    stability,
+  };
 }
 
 function modelFitScore(reds: number[], blue: number, snapshot: ProbabilitySnapshot, model: PredictionModelId) {
@@ -669,7 +798,7 @@ function generateRecommendations(
     recommendations.push({
       id: key,
       model: options.model,
-      modelLabel: MODEL_META[options.model].label,
+      modelLabel: getPredictionModel(options.model).label,
       style: styleFor(localDiversity, attempt),
       reds,
       blue,
@@ -722,7 +851,7 @@ function buildInsights(snapshot: ProbabilitySnapshot, backtest: ReturnType<typeo
   const selectedBacktest = backtest.results.find((item) => item.id === model)!;
 
   return [
-    `${MODEL_META[model].shortLabel}当前红球前三为 ${topRed.join("、")}，这是样本评分排序而非未来开奖概率承诺。`,
+    `${getPredictionModel(model).shortLabel}当前红球前三为 ${topRed.join("、")}，这是样本评分排序而非未来开奖概率承诺。`,
     `红球 ${String(longestMissingRed).padStart(2, "0")} 当前遗漏 ${snapshot.redMissing[longestMissingRed]} 期；独立开奖下，遗漏不会自动提高下一期概率。`,
     `滚动回测 ${selectedBacktest.testedDraws} 期，模型红球平均命中 ${selectedBacktest.averageRedHits} 个，均匀随机基线为 ${backtest.baseline.averageRedHits} 个。`,
   ];
@@ -754,13 +883,14 @@ export function runPredictionLab(drawsInput: LotteryDrawLike[], optionsInput: Pa
     : [];
 
   const backtestByModel = new Map(backtest.results.map((item) => [item.id, item]));
-  const models = MODEL_IDS.map((id) => ({
-    ...MODEL_META[id],
-    topRed: topNumbers(snapshot.red[id], RED_MAX, 8),
-    topBlue: topNumbers(snapshot.blue[id], BLUE_MAX, 5),
+  const models = getPredictionModels().map(({ calculate: _calculate, dependencies: _dependencies, ...meta }) => ({
+    ...meta,
+    id: meta.id,
+    topRed: topNumbers(snapshot.red[meta.id], RED_MAX, 8),
+    topBlue: topNumbers(snapshot.blue[meta.id], BLUE_MAX, 5),
     confidence,
     sampleSize: trainingDraws.length,
-    backtest: backtestByModel.get(id) ?? null,
+    backtest: backtestByModel.get(meta.id) ?? null,
   }));
 
   const latest = allDraws[allDraws.length - 1] ?? null;

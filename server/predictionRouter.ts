@@ -3,6 +3,7 @@ import { publicProcedure, router } from "./_core/trpc";
 import { loadLotteryDataset } from "./lotteryDataService";
 import {
   evaluateCombination,
+  runMultiWindowBacktest,
   runPredictionLab,
   type PredictionModelId,
 } from "./predictionEngine";
@@ -50,6 +51,28 @@ export const predictionRouter = router({
           fetchedAt,
           sufficientForLongWindow,
         },
+      };
+    }),
+
+  /** 跨训练窗口评估模型稳定性，避免只看单一窗口偶然领先。 */
+  multiWindowBacktest: publicProcedure
+    .input(
+      z.object({
+        trainingWindows: z.array(z.number().int().min(30).max(1000)).min(2).max(6).default([50, 100, 200, 500]),
+        backtestDraws: z.number().int().min(10).max(120).default(60),
+      })
+    )
+    .query(async ({ input }) => {
+      const dataset = await loadPredictionDraws();
+      return {
+        ...runMultiWindowBacktest(dataset.draws, input.trainingWindows, input.backtestDraws),
+        sample: {
+          source: dataset.source,
+          sourceLabel: dataset.sourceLabel,
+          fetchedAt: dataset.fetchedAt,
+          sufficientForLongWindow: dataset.sufficientForLongWindow,
+        },
+        warning: "窗口稳定性只描述历史样本外表现，不代表未来开奖可预测。",
       };
     }),
 
