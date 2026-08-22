@@ -6,6 +6,7 @@ import { useState } from "react";
 
 const NAV_ITEMS = [
   { href: "/", label: "首页" },
+  { href: "/data-center", label: "数据中心" },
   { href: "/entry", label: "数据录入" },
   { href: "/history", label: "历史记录" },
   { href: "/analysis", label: "数据分析" },

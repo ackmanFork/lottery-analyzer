@@ -9,6 +9,7 @@ import DataEntry from "./pages/DataEntry";
 import History from "./pages/History";
 import Analysis from "./pages/Analysis";
 import PredictionLab from "./pages/PredictionLab";
+import DataCenter from "./pages/DataCenter";
 
 function Router() {
   return (
@@ -18,6 +19,7 @@ function Router() {
       <Route path={"/history"} component={History} />
       <Route path={"/analysis"} component={Analysis} />
       <Route path={"/prediction-lab"} component={PredictionLab} />
+      <Route path={"/data-center"} component={DataCenter} />
       <Route path={"/404"} component={NotFound} />
       <Route component={NotFound} />
     </Switch>

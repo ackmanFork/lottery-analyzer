@@ -79,6 +79,18 @@ export default function PredictionLab() {
     staleTime: 30_000,
   });
 
+  const multiWindowInput = useMemo(
+    () => ({ trainingWindows: [50, 100, 200, 500], backtestDraws: 60 }),
+    []
+  );
+  const {
+    data: multiWindowData,
+    isLoading: multiWindowLoading,
+    error: multiWindowError,
+  } = trpc.prediction.multiWindowBacktest.useQuery(multiWindowInput, {
+    staleTime: 5 * 60_000,
+  });
+
   const inspectInput = useMemo(
     () => inspectRequest ?? { reds: [1, 2, 3, 4, 5, 6], blue: 1 },
     [inspectRequest]
@@ -174,7 +186,7 @@ export default function PredictionLab() {
                 onChange={(event) => setModel(event.target.value as ModelId)}
                 className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none ring-offset-background focus:ring-2 focus:ring-ring"
               >
-                {MODEL_OPTIONS.map((item) => (
+                {(data?.models ?? MODEL_OPTIONS).map((item) => (
                   <option key={item.id} value={item.id}>{item.label}</option>
                 ))}
               </select>
@@ -296,7 +308,11 @@ export default function PredictionLab() {
             <div className="mt-5 grid gap-4 lg:grid-cols-2">
               {data.models.map((item) => {
                 const active = item.id === model;
-                const option = MODEL_OPTIONS.find((modelOption) => modelOption.id === item.id)!;
+                const option = MODEL_OPTIONS.find((modelOption) => modelOption.id === item.id) ?? {
+                  id: item.id as ModelId,
+                  label: item.shortLabel,
+                  color: "#64748b",
+                };
                 return (
                   <button
                     key={item.id}
@@ -391,6 +407,77 @@ export default function PredictionLab() {
                 </div>
               )}
             </div>
+          </section>
+
+          <section className="mt-10 rounded-2xl border border-foreground/5 bg-card p-5 shadow-sm md:p-6">
+            <SectionTitle
+              eyebrow="WINDOW STABILITY"
+              title="多窗口回测工作台"
+              description="同时比较 50、100、200、500 期训练窗口，观察模型领先是否稳定，避免只挑一个看起来最好的窗口。"
+            />
+            {multiWindowLoading ? (
+              <div className="mt-5 flex min-h-40 items-center justify-center gap-2 rounded-xl border border-dashed text-sm text-muted-foreground">
+                <RefreshCw className="h-4 w-4 animate-spin" /> 正在执行跨窗口样本外回测…
+              </div>
+            ) : multiWindowError ? (
+              <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+                多窗口回测暂时不可用：{multiWindowError.message}
+              </div>
+            ) : multiWindowData ? (
+              <>
+                <div className="mt-5 overflow-x-auto rounded-xl border border-foreground/5">
+                  <table className="w-full min-w-[760px] text-sm">
+                    <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
+                      <tr>
+                        <th className="px-4 py-3 font-semibold">模型</th>
+                        {multiWindowData.windows.map((window) => (
+                          <th key={window.trainingWindow} className="px-4 py-3 text-center font-semibold">{window.trainingWindow} 期窗口</th>
+                        ))}
+                        <th className="px-4 py-3 text-center font-semibold">正提升窗口</th>
+                        <th className="px-4 py-3 text-center font-semibold">平均差异</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-foreground/5">
+                      {multiWindowData.stability.map((summary) => (
+                        <tr key={summary.id} className="transition-colors hover:bg-muted/25">
+                          <td className="px-4 py-3">
+                            <button className="font-semibold hover:text-primary" onClick={() => setModel(summary.id as ModelId)}>
+                              {summary.label}
+                            </button>
+                          </td>
+                          {multiWindowData.windows.map((window) => {
+                            const result = window.results.find((item) => item.id === summary.id);
+                            const lift = result?.liftVsUniform ?? 0;
+                            return (
+                              <td key={window.trainingWindow} className="px-4 py-3 text-center tabular-nums">
+                                <span className={`rounded-full px-2 py-1 text-xs font-semibold ${lift > 0 ? "bg-emerald-50 text-emerald-700" : lift < 0 ? "bg-rose-50 text-rose-700" : "bg-muted text-muted-foreground"}`}>
+                                  {lift > 0 ? "+" : ""}{lift.toFixed(3)}
+                                </span>
+                              </td>
+                            );
+                          })}
+                          <td className="px-4 py-3 text-center font-semibold tabular-nums">
+                            {summary.positiveLiftWindows}/{summary.testedWindows}
+                          </td>
+                          <td className={`px-4 py-3 text-center font-black tabular-nums ${summary.averageLiftVsUniform > 0 ? "text-emerald-600" : "text-slate-600"}`}>
+                            {summary.averageLiftVsUniform > 0 ? "+" : ""}{summary.averageLiftVsUniform.toFixed(3)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="mt-4 grid gap-3 md:grid-cols-3">
+                  <MiniMetric label="活跃历史样本" value={`${multiWindowData.totalDraws} 期`} />
+                  <MiniMetric label="每窗口测试" value={`${multiWindowData.requestedTestDraws} 期`} />
+                  <MiniMetric label="数据来源" value={multiWindowData.sample.sourceLabel} />
+                </div>
+                <p className="mt-4 flex gap-2 text-xs leading-5 text-muted-foreground">
+                  <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  {multiWindowData.warning}
+                </p>
+              </>
+            ) : null}
           </section>
 
           <section className="mt-10">

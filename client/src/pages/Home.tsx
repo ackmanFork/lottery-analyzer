@@ -125,8 +125,19 @@ export default function Home() {
       {/* Feature Cards */}
       <section className="py-8">
         <h2 className="text-xl font-bold mb-6">功能导航</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {[
+            {
+              title: "历史数据中心",
+              desc: "全量历史覆盖、质量体检、来源追踪与增量同步",
+              href: "/data-center",
+              color: "from-sky-500/10 to-indigo-500/10",
+              icon: (
+                <svg className="w-6 h-6 text-sky-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4.5 6.75C4.5 4.679 7.858 3 12 3s7.5 1.679 7.5 3.75S16.142 10.5 12 10.5 4.5 8.821 4.5 6.75zm0 0v5.25c0 2.071 3.358 3.75 7.5 3.75s7.5-1.679 7.5-3.75V6.75m-15 5.25v5.25C4.5 19.321 7.858 21 12 21s7.5-1.679 7.5-3.75V12" />
+                </svg>
+              ),
+            },
             {
               title: "数据录入",
               desc: "手动录入或自动抓取最新开奖数据",

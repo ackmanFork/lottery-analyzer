@@ -3,12 +3,16 @@ import { publicProcedure, router } from "./_core/trpc";
 import { loadLotteryDataset } from "./lotteryDataService";
 import {
   evaluateCombination,
+  getPredictionModels,
   runMultiWindowBacktest,
   runPredictionLab,
   type PredictionModelId,
 } from "./predictionEngine";
 
-const predictionModelSchema = z.enum(["bayesian", "recency", "omission", "ensemble"]);
+const predictionModelSchema = z.string().refine(
+  (value) => getPredictionModels().some((model) => model.id === value),
+  "未注册的预测模型"
+);
 async function loadPredictionDraws() {
   const dataset = await loadLotteryDataset();
   return {
