@@ -66,4 +66,6 @@ export interface GetUserInfoWithJwtResponse {
   email?: string | null;
   platform?: string | null;
   loginMethod?: string | null;
+  /** 平台周期任务身份携带的唯一任务标识；普通用户为空。 */
+  taskUid?: string | null;
 }

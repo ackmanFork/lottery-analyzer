@@ -8,6 +8,7 @@ import {
   LotteryDraw,
   lotterySyncRuns,
   InsertLotterySyncRun,
+  lotterySyncSettings,
 } from "../drizzle/schema";
 import { drawSignature, normalizeLotteryData, type LotteryDataSourceId, type LotteryDrawData } from "./lotteryData";
 import { ENV } from "./_core/env";
@@ -437,6 +438,36 @@ export async function getRecentLotterySyncRuns(limit = 10) {
   const database = await getDb();
   if (!database) throw new Error("Database not available");
   return database.select().from(lotterySyncRuns).orderBy(desc(lotterySyncRuns.startedAt)).limit(limit);
+}
+
+export async function getLotterySyncSettingByTaskUid(taskUid: string) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available");
+  const rows = await database
+    .select()
+    .from(lotterySyncSettings)
+    .where(eq(lotterySyncSettings.scheduleCronTaskUid, taskUid))
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+export async function getLotterySyncSetting() {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available");
+  const rows = await database.select().from(lotterySyncSettings).where(eq(lotterySyncSettings.id, 1)).limit(1);
+  return rows[0] ?? null;
+}
+
+export async function bindLotterySyncSchedule(taskUid: string, cronExpression: string) {
+  const database = await getDb();
+  if (!database) throw new Error("Database not available");
+  await database
+    .insert(lotterySyncSettings)
+    .values({ id: 1, scheduleCronTaskUid: taskUid, cronExpression, enabled: 1 })
+    .onDuplicateKeyUpdate({
+      set: { scheduleCronTaskUid: taskUid, cronExpression, enabled: 1 },
+    });
+  return getLotterySyncSetting();
 }
 
 export async function getLotterySourceDistribution() {

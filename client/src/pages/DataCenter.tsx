@@ -204,12 +204,18 @@ export default function DataCenter() {
                 <SourceRow label="站内数据库" value={`${data.dataset.databaseRecords.toLocaleString("zh-CN")} 期`} active={data.capabilities.databaseAvailable} />
                 <SourceRow label="最后读取" value={formatDate(data.dataset.fetchedAt)} active />
                 <SourceRow label="同步运行" value={data.runtime.running ? `${data.runtime.mode === "full" ? "全量" : "增量"}同步中` : "空闲"} active={!data.runtime.running} />
+                <SourceRow label="周期任务" value={data.schedule.configured ? `${data.schedule.cronExpression} UTC` : "部署后待绑定"} active={data.schedule.configured && data.schedule.enabled} />
+                <SourceRow label="回调入口" value={data.schedule.callbackPath} active={data.capabilities.scheduledSyncReady} />
               </div>
-              {!data.capabilities.databaseAvailable && (
+              {!data.capabilities.databaseAvailable ? (
                 <div className="mt-5 rounded-xl border border-amber-300/20 bg-amber-300/10 p-4 text-xs leading-5 text-amber-100">
                   当前环境未配置数据库，页面仍使用真实全量在线档案进行只读分析；部署并配置数据库后即可执行增量同步和全量校准。
                 </div>
-              )}
+              ) : !data.schedule.configured ? (
+                <div className="mt-5 rounded-xl border border-sky-300/20 bg-sky-300/10 p-4 text-xs leading-5 text-sky-100">
+                  周期同步代码已就绪。站点部署后创建平台 Heartbeat，并由管理员绑定任务 UID，才会正式自动执行。
+                </div>
+              ) : null}
             </div>
           </section>
 

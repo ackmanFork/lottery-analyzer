@@ -110,12 +110,14 @@ export async function getLotteryDataPlatformOverview() {
   const quality = analyzeDataQuality(dataset.draws);
   let recentRuns: Awaited<ReturnType<typeof db.getRecentLotterySyncRuns>> = [];
   let sourceDistribution: Awaited<ReturnType<typeof db.getLotterySourceDistribution>> = [];
+  let syncSetting: Awaited<ReturnType<typeof db.getLotterySyncSetting>> | null = null;
 
   if (process.env.DATABASE_URL) {
     try {
-      [recentRuns, sourceDistribution] = await Promise.all([
+      [recentRuns, sourceDistribution, syncSetting] = await Promise.all([
         db.getRecentLotterySyncRuns(12),
         db.getLotterySourceDistribution(),
+        db.getLotterySyncSetting(),
       ]);
     } catch (error) {
       console.warn("[LotteryDataService] Sync metadata unavailable:", error instanceof Error ? error.message : error);
@@ -140,6 +142,13 @@ export async function getLotteryDataPlatformOverview() {
       qualityScore: run.qualityScoreTenths === null ? null : run.qualityScoreTenths / 10,
     })),
     sourceDistribution,
+    schedule: {
+      configured: Boolean(syncSetting?.scheduleCronTaskUid),
+      taskUid: syncSetting?.scheduleCronTaskUid ?? null,
+      cronExpression: syncSetting?.cronExpression ?? "0 30 14 * * 2,4,0",
+      enabled: syncSetting?.enabled === 1,
+      callbackPath: "/api/scheduled/lottery-sync",
+    },
     runtime: getLotterySyncRuntimeState(),
   };
 }

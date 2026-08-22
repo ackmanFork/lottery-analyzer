@@ -1,4 +1,4 @@
-import { int, mysqlEnum, mysqlTable, text, timestamp, varchar, date } from "drizzle-orm/mysql-core";
+import { int, mysqlEnum, mysqlTable, text, timestamp, varchar, date, index } from "drizzle-orm/mysql-core";
 
 /**
  * Core user table backing auth flow.
@@ -84,3 +84,22 @@ export const lotterySyncRuns = mysqlTable("lottery_sync_runs", {
 
 export type LotterySyncRun = typeof lotterySyncRuns.$inferSelect;
 export type InsertLotterySyncRun = typeof lotterySyncRuns.$inferInsert;
+
+/** 单例周期同步配置。任务 UID 由平台创建任务后绑定。 */
+export const lotterySyncSettings = mysqlTable(
+  "lottery_sync_settings",
+  {
+    id: int("id").primaryKey(),
+    scheduleCronTaskUid: varchar("scheduleCronTaskUid", { length: 65 }),
+    cronExpression: varchar("cronExpression", { length: 64 }).default("0 30 14 * * 2,4,0").notNull(),
+    enabled: int("enabled").default(1).notNull(),
+    updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+  },
+  table => ({
+    taskUidIndex: index("lottery_sync_settings_task_uid_idx").on(table.scheduleCronTaskUid),
+  })
+);
+
+export type LotterySyncSetting = typeof lotterySyncSettings.$inferSelect;
+export type InsertLotterySyncSetting = typeof lotterySyncSettings.$inferInsert;
