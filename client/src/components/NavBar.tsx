@@ -23,13 +23,11 @@ export default function NavBar() {
       <div className="container py-3">
         <div className="flex items-center justify-between">
           {/* Logo */}
-          <Link href="/">
-            <a className="flex items-center gap-2 group">
-              <div className="w-8 h-8 bg-primary flex items-center justify-center transition-transform group-hover:rotate-12">
-                <span className="text-primary-foreground text-xs font-black">SSQ</span>
-              </div>
-              <span className="text-lg font-bold tracking-tight hidden sm:inline">双色球分析</span>
-            </a>
+          <Link href="/" className="flex items-center gap-2 group">
+            <div className="w-8 h-8 bg-primary flex items-center justify-center transition-transform group-hover:rotate-12">
+              <span className="text-primary-foreground text-xs font-black">SSQ</span>
+            </div>
+            <span className="text-lg font-bold tracking-tight hidden sm:inline">双色球分析</span>
           </Link>
 
           {/* Desktop Nav */}
@@ -37,16 +35,16 @@ export default function NavBar() {
             {NAV_ITEMS.map((item) => {
               const isActive = location === item.href;
               return (
-                <Link key={item.href} href={item.href}>
-                  <a
-                    className={`px-3 py-1.5 text-sm font-medium rounded-md transition-colors ${
-                      isActive
-                        ? "bg-primary/10 text-primary"
-                        : "text-muted-foreground hover:text-foreground hover:bg-muted"
-                    }`}
-                  >
-                    {item.label}
-                  </a>
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`px-3 py-1.5 text-sm font-medium rounded-md transition-colors ${
+                    isActive
+                      ? "bg-primary/10 text-primary"
+                      : "text-muted-foreground hover:text-foreground hover:bg-muted"
+                  }`}
+                >
+                  {item.label}
                 </Link>
               );
             })}
@@ -92,15 +90,15 @@ export default function NavBar() {
             {NAV_ITEMS.map((item) => {
               const isActive = location === item.href;
               return (
-                <Link key={item.href} href={item.href}>
-                  <a
-                    className={`block px-3 py-2 text-sm font-medium rounded-md transition-colors ${
-                      isActive ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted"
-                    }`}
-                    onClick={() => setMobileOpen(false)}
-                  >
-                    {item.label}
-                  </a>
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`block px-3 py-2 text-sm font-medium rounded-md transition-colors ${
+                    isActive ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted"
+                  }`}
+                  onClick={() => setMobileOpen(false)}
+                >
+                  {item.label}
                 </Link>
               );
             })}

@@ -194,14 +194,16 @@ export default function Home() {
               ),
             },
           ].map((item) => (
-            <Link key={item.href + item.title} href={item.href}>
-              <a className="block rounded-xl border border-foreground/5 p-5 transition-all hover:shadow-md hover:-translate-y-0.5 group">
-                <div className={`w-10 h-10 rounded-lg bg-gradient-to-br ${item.color} flex items-center justify-center mb-4`}>
-                  {item.icon}
-                </div>
-                <h3 className="font-bold mb-1 group-hover:text-primary transition-colors">{item.title}</h3>
-                <p className="text-xs text-muted-foreground leading-relaxed">{item.desc}</p>
-              </a>
+            <Link
+              key={item.href + item.title}
+              href={item.href}
+              className="block rounded-xl border border-foreground/5 p-5 transition-all hover:shadow-md hover:-translate-y-0.5 group"
+            >
+              <div className={`w-10 h-10 rounded-lg bg-gradient-to-br ${item.color} flex items-center justify-center mb-4`}>
+                {item.icon}
+              </div>
+              <h3 className="font-bold mb-1 group-hover:text-primary transition-colors">{item.title}</h3>
+              <p className="text-xs text-muted-foreground leading-relaxed">{item.desc}</p>
             </Link>
           ))}
         </div>
