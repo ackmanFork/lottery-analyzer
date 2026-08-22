@@ -45,3 +45,17 @@
 | 低 | 共享错误模块仅使用 403 构造器 | 删除未使用的 400/401/404 构造器，保留 `HttpError` 和 `ForbiddenError` |
 
 同步回调不直接使用 `server/_core/heartbeat.ts` 的任务管理 SDK；该 SDK 目前是可选的未来站内任务管理能力。为避免误删刚交付的可部署扩展点，本轮保留该模块，除非前端和管理 API 也被明确移除。
+
+## 前端审查结论
+
+| 级别 | 发现 | 处理策略 |
+|---|---|---|
+| 高 | `ComponentShowcase.tsx` 为 1,437 行未路由模板演示页，携带未使用 state 和调试输出 | 整页删除，不保留演示路由或占位入口 |
+| 高 | `DashboardLayout`、`DashboardLayoutSkeleton`、`ui/sidebar`、`useMobile` 构成未接入的后台模板簇 | 整组删除，当前产品已使用 `PageLayout` 顶部导航 |
+| 中 | `AIChatBox`、`Map`、`ManusDialog` 未被任何产品页面消费 | 删除未接入模板组件 |
+| 中 | 仅 8 个 UI 基础组件可达；其余 45 个左右 UI 文件仅服务模板演示 | 保留 alert-dialog、button、dialog、input、label、sonner、table、tooltip，删除其余孤立 UI 文件 |
+| 中 | 31 个 npm 包仅由孤立模板簇消费 | 在源文件删除后通过 `pnpm remove` 清除 Radix 模块、日历、表单、轮播、抽屉、Markdown、可调面板等无效依赖 |
+| 低 | `StatBall`、数据分析页 `reds`、数据中心 `CloudDownload`、Vite 的 `fs` 导入未被使用 | 删除局部死代码并启用严格 TypeScript 未使用检查作为持续约束 |
+| 低 | 数据录入页仍有旧自动抓取 UI，而数据中心已承担同步与审计职责 | 移除重复抓取控件，保留手动录入并提供数据中心入口；防止再次绕过统一同步服务 |
+
+登录地址工具在未配置 OAuth 环境变量时返回安全的 `#`，且没有在渲染期写入副作用；无需因本轮清理而删除。
