@@ -182,6 +182,25 @@ describe("lottery API", () => {
     ).rejects.toThrow();
   });
 
+  it("should reject an impossible calendar date", async () => {
+    const ctx = createAuthContext();
+    const caller = appRouter.createCaller(ctx);
+
+    await expect(
+      caller.lottery.create({
+        drawNumber: "2024002",
+        drawDate: "2024-02-30",
+        red1: 1,
+        red2: 5,
+        red3: 10,
+        red4: 15,
+        red5: 20,
+        red6: 25,
+        blue: 8,
+      })
+    ).rejects.toThrow();
+  });
+
   it("should auto-sort red balls in ascending order", async () => {
     const ctx = createAuthContext();
     const caller = appRouter.createCaller(ctx);
@@ -204,6 +223,45 @@ describe("lottery API", () => {
     expect(result.red4).toBe(15);
     expect(result.red5).toBe(20);
     expect(result.red6).toBe(25);
+  });
+
+  it("should update a draw and preserve sorted red balls", async () => {
+    const ctx = createAuthContext();
+    const caller = appRouter.createCaller(ctx);
+    await caller.lottery.create({
+      drawNumber: "2024004",
+      drawDate: "2024-01-04",
+      red1: 1,
+      red2: 5,
+      red3: 10,
+      red4: 15,
+      red5: 20,
+      red6: 25,
+      blue: 8,
+    });
+
+    const result = await caller.lottery.update({ id: 1, red1: 18, drawDate: "2024-01-05" });
+
+    expect([result.red1, result.red2, result.red3, result.red4, result.red5, result.red6]).toEqual([5, 10, 15, 18, 20, 25]);
+    expect(result.drawDate.toISOString().slice(0, 10)).toBe("2024-01-05");
+  });
+
+  it("should reject a duplicate red ball during partial update", async () => {
+    const ctx = createAuthContext();
+    const caller = appRouter.createCaller(ctx);
+    await caller.lottery.create({
+      drawNumber: "2024005",
+      drawDate: "2024-01-05",
+      red1: 1,
+      red2: 5,
+      red3: 10,
+      red4: 15,
+      red5: 20,
+      red6: 25,
+      blue: 8,
+    });
+
+    await expect(caller.lottery.update({ id: 1, red1: 5 })).rejects.toThrow("6个红球号码不能重复");
   });
 
   it("should list lottery draws with pagination", async () => {
@@ -254,6 +312,14 @@ describe("lottery API", () => {
 
     const result = await caller.lottery.delete({ id: 1 });
     expect(result.success).toBe(true);
+  });
+
+  it("should reject unauthenticated update and delete", async () => {
+    const ctx = createPublicContext();
+    const caller = appRouter.createCaller(ctx);
+
+    await expect(caller.lottery.update({ id: 1, blue: 8 })).rejects.toThrow();
+    await expect(caller.lottery.delete({ id: 1 })).rejects.toThrow();
   });
 
   it("should reject unauthenticated create", async () => {
