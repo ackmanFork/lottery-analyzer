@@ -1,4 +1,4 @@
-import { eq, desc, asc, sql, and, count, inArray } from "drizzle-orm";
+import { eq, desc, asc, sql, count, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
 import {
   InsertUser,
@@ -179,7 +179,8 @@ export async function updateLotteryDraw(id: number, draw: Partial<InsertLotteryD
 
   await db.update(lotteryDraws).set(draw).where(eq(lotteryDraws.id, id));
   const updated = await db.select().from(lotteryDraws).where(eq(lotteryDraws.id, id)).limit(1);
-  return updated[0]!;
+  if (!updated[0]) throw new Error("记录不存在");
+  return updated[0];
 }
 
 /** 删除开奖记录 */

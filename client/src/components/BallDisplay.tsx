@@ -51,27 +51,3 @@ export function BallGroup({ reds, blue, size = "md", className }: BallGroupProps
   );
 }
 
-interface StatBallProps {
-  number: number;
-  type: "red" | "blue";
-  label: string;
-  value: string | number;
-  highlight?: boolean;
-}
-
-export function StatBall({ number, type, label, value, highlight }: StatBallProps) {
-  return (
-    <div
-      className={cn(
-        "flex items-center justify-between py-2 px-3 rounded-lg transition-colors",
-        highlight ? "bg-primary/5" : "hover:bg-muted/50"
-      )}
-    >
-      <div className="flex items-center gap-3">
-        <Ball number={number} type={type} size="sm" />
-        <span className="text-xs text-muted-foreground">{label}</span>
-      </div>
-      <span className="text-sm font-semibold tabular-nums">{value}</span>
-    </div>
-  );
-}

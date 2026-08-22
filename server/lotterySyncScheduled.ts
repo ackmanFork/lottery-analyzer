@@ -50,9 +50,15 @@ export const lotterySyncScheduledHandler: RequestHandler = async (req, res) => {
     });
   } catch (error) {
     const normalized = error instanceof Error ? error : new Error(String(error));
-    return res.status(500).json({
-      error: normalized.message,
+    console.error("[LotterySyncScheduled] Incremental sync failed", {
+      taskUid: actor.taskUid,
+      url: req.originalUrl,
+      message: normalized.message,
       stack: normalized.stack,
+    });
+    return res.status(500).json({
+      error: "scheduled-sync-failed",
+      message: "周期同步执行失败，请在服务端日志中使用任务上下文排查。",
       context: { url: req.originalUrl, taskUid: actor.taskUid },
       timestamp: new Date().toISOString(),
     });

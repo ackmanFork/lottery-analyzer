@@ -115,18 +115,22 @@ describe("scheduled lottery sync handler", () => {
     expect(clearLotteryDatasetCache).toHaveBeenCalledOnce();
   });
 
-  it("returns an investigatable 500 response when synchronization fails", async () => {
+  it("returns a safe 500 response while retaining task context when synchronization fails", async () => {
     vi.mocked(sdk.authenticateRequest).mockResolvedValue(cronActor);
     vi.mocked(db.getLotterySyncSettingByTaskUid).mockResolvedValue({ enabled: 1 } as never);
     vi.mocked(runLotterySync).mockRejectedValue(new Error("source unavailable"));
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { response, state } = createResponse();
 
     await lotterySyncScheduledHandler(request(), response, vi.fn());
 
     expect(state.status).toBe(500);
     expect(state.body).toMatchObject({
-      error: "source unavailable",
+      error: "scheduled-sync-failed",
       context: { url: "/api/scheduled/lottery-sync", taskUid: "task-123" },
     });
+    expect(JSON.stringify(state.body)).not.toContain("source unavailable");
+    expect(errorSpy).toHaveBeenCalledOnce();
+    errorSpy.mockRestore();
   });
 });

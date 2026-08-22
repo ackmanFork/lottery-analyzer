@@ -26,7 +26,8 @@ import {
 } from "@/components/ui/alert-dialog";
 
 export default function History() {
-  const { isAuthenticated } = useAuth();
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [editDraw, setEditDraw] = useState<any | null>(null);
   const [sortBy, setSortBy] = useState<"date" | "number">("date");
@@ -120,7 +121,7 @@ export default function History() {
                     <TableHead className="font-bold text-xs">期号</TableHead>
                     <TableHead className="font-bold text-xs">开奖日期</TableHead>
                     <TableHead className="font-bold text-xs">开奖号码</TableHead>
-                    {isAuthenticated && (
+                    {isAdmin && (
                       <TableHead className="font-bold text-xs text-right">操作</TableHead>
                     )}
                   </TableRow>
@@ -143,7 +144,7 @@ export default function History() {
                           size="sm"
                         />
                       </TableCell>
-                      {isAuthenticated && (
+                      {isAdmin && (
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-1">
                             <Button
@@ -184,7 +185,7 @@ export default function History() {
                           : new Date(draw.drawDate).toLocaleDateString("zh-CN")}
                       </span>
                     </div>
-                    {isAuthenticated && (
+                    {isAdmin && (
                       <div className="flex gap-1">
                         <Button variant="ghost" size="sm" className="text-xs h-7" onClick={() => setEditDraw(draw)}>
                           编辑

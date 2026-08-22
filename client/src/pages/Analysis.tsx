@@ -88,7 +88,6 @@ export default function Analysis() {
     // 反转为时间正序
     const reversed = [...trendData].reverse();
     return reversed.map((draw) => {
-      const reds = new Set([draw.red1, draw.red2, draw.red3, draw.red4, draw.red5, draw.red6]);
       const redSum = draw.red1 + draw.red2 + draw.red3 + draw.red4 + draw.red5 + draw.red6;
       return {
         期号: draw.drawNumber,

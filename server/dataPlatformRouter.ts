@@ -1,9 +1,8 @@
-import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
+import { adminProcedure, publicProcedure, router } from "./_core/trpc";
+import * as db from "./db";
 import { clearLotteryDatasetCache, getLotteryDataPlatformOverview } from "./lotteryDataService";
 import { runLotterySync } from "./lotterySyncService";
-import * as db from "./db";
 
 export const dataPlatformRouter = router({
   overview: publicProcedure.query(async () => {
@@ -23,7 +22,7 @@ export const dataPlatformRouter = router({
     };
   }),
 
-  bindSchedule: protectedProcedure
+  bindSchedule: adminProcedure
     .input(
       z.object({
         taskUid: z.string().min(1).max(65),
@@ -33,24 +32,18 @@ export const dataPlatformRouter = router({
         ),
       })
     )
-    .mutation(async ({ input, ctx }) => {
-      if (ctx.user.role !== "admin") {
-        throw new TRPCError({ code: "FORBIDDEN", message: "仅管理员可绑定周期同步任务" });
-      }
+    .mutation(({ input }) => {
       if (!process.env.DATABASE_URL) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: "当前环境未配置数据库" });
+        throw new Error("当前环境未配置数据库");
       }
       return db.bindLotterySyncSchedule(input.taskUid, input.cronExpression);
     }),
 
-  sync: protectedProcedure
+  sync: adminProcedure
     .input(z.object({ mode: z.enum(["full", "incremental"]) }))
     .mutation(async ({ input }) => {
       if (!process.env.DATABASE_URL) {
-        throw new TRPCError({
-          code: "BAD_REQUEST",
-          message: "当前环境未配置数据库，不能执行写入同步；仍可使用全量在线数据进行只读分析。",
-        });
+        throw new Error("当前环境未配置数据库，不能执行写入同步；仍可使用全量在线数据进行只读分析。");
       }
       const result = await runLotterySync(input.mode, "manual");
       clearLotteryDatasetCache();

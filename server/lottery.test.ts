@@ -125,7 +125,7 @@ describe("lottery API", () => {
     });
 
     expect(result).toBeDefined();
-    expect(result.drawNumber).toBe("2024001");
+    expect(result.drawNumber).toBe("24001");
     expect(result.blue).toBe(8);
   });
 

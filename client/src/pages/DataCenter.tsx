@@ -1,3 +1,4 @@
+import { useAuth } from "@/_core/hooks/useAuth";
 import PageLayout from "@/components/PageLayout";
 import StatsCard from "@/components/StatsCard";
 import { BallGroup } from "@/components/BallDisplay";
@@ -8,7 +9,6 @@ import {
   CalendarRange,
   CheckCircle2,
   CircleAlert,
-  CloudDownload,
   Database,
   Fingerprint,
   HardDriveDownload,
@@ -45,6 +45,8 @@ function statusLabel(status: string) {
 }
 
 export default function DataCenter() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
   const utils = trpc.useUtils();
   const { data, isLoading, isFetching, error } = trpc.dataPlatform.overview.useQuery(undefined, {
     staleTime: 60_000,
@@ -85,7 +87,7 @@ export default function DataCenter() {
             <Button
               className="gap-2"
               onClick={() => runSync("incremental")}
-              disabled={!data?.capabilities.manualSyncAvailable || sync.isPending}
+              disabled={!data?.capabilities.manualSyncAvailable || !isAdmin || sync.isPending}
             >
               {sync.isPending && sync.variables?.mode === "incremental" ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
               增量同步
@@ -94,12 +96,15 @@ export default function DataCenter() {
               variant="outline"
               className="gap-2 bg-white/70"
               onClick={() => runSync("full")}
-              disabled={!data?.capabilities.manualSyncAvailable || sync.isPending}
+              disabled={!data?.capabilities.manualSyncAvailable || !isAdmin || sync.isPending}
             >
               {sync.isPending && sync.variables?.mode === "full" ? <Loader2 className="h-4 w-4 animate-spin" /> : <HardDriveDownload className="h-4 w-4" />}
               全量校准
             </Button>
           </div>
+          {data?.capabilities.manualSyncAvailable && !isAdmin ? (
+            <p className="mt-4 text-xs text-muted-foreground">全量校准与增量同步仅向管理员开放；当前页面仍可查看所有数据质量和运行状态。</p>
+          ) : null}
         </div>
         <div className="pointer-events-none absolute -bottom-20 -right-16 h-72 w-72 rounded-full border-[38px] border-sky-100/60" />
       </section>
