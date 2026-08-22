@@ -2,6 +2,7 @@ import { Button } from "@/components/ui/button";
 import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
 import { useState } from "react";
+import { Link } from "wouter";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { BallGroup } from "@/components/BallDisplay";
 import PageLayout from "@/components/PageLayout";
@@ -35,7 +36,7 @@ export default function History() {
   const [page, setPage] = useState(1);
   const pageSize = 20;
 
-  const { data, isLoading, refetch } = trpc.lottery.list.useQuery({
+  const { data, isLoading, error, refetch } = trpc.lottery.list.useQuery({
     sortBy,
     order,
     page,
@@ -107,6 +108,12 @@ export default function History() {
       <div className="rounded-xl border border-foreground/5 bg-card overflow-hidden">
         {isLoading ? (
           <div className="p-12 text-center text-muted-foreground">加载中...</div>
+        ) : error ? (
+          <div className="p-12 text-center">
+            <p className="font-medium">历史记录暂时不可用</p>
+            <p className="mt-2 text-sm text-muted-foreground">当前环境未连接历史数据库；你仍可在数据中心查看已验证的全量在线档案。</p>
+            <Link href="/data-center" className="mt-4 inline-block text-sm font-semibold text-primary hover:underline">前往历史数据中心</Link>
+          </div>
         ) : draws.length === 0 ? (
           <div className="p-12 text-center">
             <p className="text-muted-foreground mb-4">暂无数据</p>
