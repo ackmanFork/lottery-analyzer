@@ -54,12 +54,25 @@ export async function fetchLatestLotteryData(): Promise<FetchedLotteryData | nul
  * 批量抓取最近 N 期开奖数据
  */
 export async function fetchRecentLotteryData(count: number = 30): Promise<FetchedLotteryData[]> {
-  try {
-    return await fetchMultipleFromCwl(count);
-  } catch (error) {
-    console.error('[LotteryFetcher] Batch fetch failed:', error);
-    return [];
+  const fetchers = [
+    () => fetchMultipleFrom500(count),
+    () => fetchMultipleFromCwl(count),
+  ];
+
+  for (const fetcher of fetchers) {
+    try {
+      const results = await fetcher();
+      if (results.length > 0) return results;
+    } catch (error) {
+      console.warn(
+        '[LotteryFetcher] Batch source failed:',
+        error instanceof Error ? error.message : error
+      );
+    }
   }
+
+  console.error('[LotteryFetcher] All batch sources failed');
+  return [];
 }
 
 /**
@@ -160,7 +173,55 @@ async function fetchMultipleFromCwl(count: number): Promise<FetchedLotteryData[]
 }
 
 /**
- * 数据源 2：乐彩网
+ * 批量数据源 2：500 历史数据页。
+ * 仅作为福彩官网接口受限时的公开数据降级源。
+ */
+async function fetchMultipleFrom500(count: number): Promise<FetchedLotteryData[]> {
+  const url = 'https://datachart.500.com/ssq/history/history.shtml';
+  const response = await axios.get(url, {
+    params: { limit: Math.min(Math.max(count, 30), 100) },
+    headers: HEADERS,
+    timeout: 12000,
+    responseType: 'text',
+  });
+
+  const $ = cheerio.load(response.data);
+  const results: FetchedLotteryData[] = [];
+  const rows = $('#tdata tr').length > 0 ? $('#tdata tr') : $('table tbody tr');
+
+  rows.each((_, row) => {
+    if (results.length >= count) return false;
+    const cells = $(row)
+      .find('td')
+      .map((__, cell) => $(cell).text().replace(/\s+/g, ' ').trim())
+      .get();
+
+    if (cells.length < 9 || !/^\d{5,7}$/.test(cells[0])) return;
+    const reds = cells.slice(1, 7).map(Number);
+    const blue = Number(cells[7]);
+    const drawDate = cells.find((cell) => /^\d{4}-\d{2}-\d{2}$/.test(cell));
+    if (!drawDate || reds.length !== 6) return;
+
+    const entry: FetchedLotteryData = {
+      drawNumber: cells[0],
+      drawDate,
+      red1: reds[0],
+      red2: reds[1],
+      red3: reds[2],
+      red4: reds[3],
+      red5: reds[4],
+      red6: reds[5],
+      blue,
+    };
+
+    if (validateLotteryData(entry)) results.push(entry);
+  });
+
+  return results;
+}
+
+/**
+ * 数据源 3：乐彩网
  */
 async function fetchFromLecai(): Promise<FetchedLotteryData | null> {
   const url = 'https://www.lecai.com/lottery/draw/ssq';

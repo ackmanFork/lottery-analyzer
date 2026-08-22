@@ -9,6 +9,7 @@ const NAV_ITEMS = [
   { href: "/entry", label: "数据录入" },
   { href: "/history", label: "历史记录" },
   { href: "/analysis", label: "数据分析" },
+  { href: "/prediction-lab", label: "预测实验室" },
 ] as const;
 
 export default function NavBar() {

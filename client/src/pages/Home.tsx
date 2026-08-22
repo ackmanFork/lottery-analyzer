@@ -125,7 +125,7 @@ export default function Home() {
       {/* Feature Cards */}
       <section className="py-8">
         <h2 className="text-xl font-bold mb-6">功能导航</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
           {[
             {
               title: "数据录入",
@@ -168,6 +168,17 @@ export default function Home() {
               icon: (
                 <svg className="w-6 h-6 text-purple-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M2.25 18L9 11.25l4.306 4.307a11.95 11.95 0 015.814-5.519l2.74-1.22m0 0l-5.94-2.28m5.94 2.28l-2.28 5.941" />
+                </svg>
+              ),
+            },
+            {
+              title: "预测实验室",
+              desc: "统计模型、随机基线、滚动回测与实验组合",
+              href: "/prediction-lab",
+              color: "from-rose-500/10 to-amber-500/10",
+              icon: (
+                <svg className="w-6 h-6 text-rose-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9.75 3.104v5.714a2.25 2.25 0 01-.659 1.591L5 14.5m4.75-11.396c.251-.061.511-.104.78-.104h2.94c.269 0 .529.043.78.104m-4.5 0A3.375 3.375 0 006.375 6.48v2.345c0 .597-.237 1.169-.659 1.591L3.64 12.493A3.375 3.375 0 006.026 18.25h11.948a3.375 3.375 0 002.386-5.757l-2.076-2.076a2.25 2.25 0 01-.659-1.591V6.48a3.375 3.375 0 00-3.375-3.376m-4.5 0h4.5" />
                 </svg>
               ),
             },

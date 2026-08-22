@@ -17,6 +17,20 @@
 - **走势图表**：红球和值走势、蓝球走势、奇偶/大小分布走势
 - **统计概览**：总期数、最新开奖、数据范围等关键指标
 
+### 预测实验室
+
+预测实验室将历史数据分析扩展为一套**可解释、可回测、可与随机基线对照**的统计实验。系统内置贝叶斯平滑频率、指数衰减近期动量、遗漏节奏和多因子集成四类模型，并提供滚动回测、Brier 分数、实验组合、号码信号矩阵与组合体检。双色球单注由 6 个不重复红球和 1 个蓝球组成，对应红球 1-33、蓝球 1-16 的规则。[1]
+
+| 产品模块 | 核心能力 | 责任设计 |
+|---|---|---|
+| 模型雷达 | 比较四类统计假设的号码评分、样本量与局限 | 不展示“必中”或未来胜率 |
+| 回测擂台 | 无未来数据泄漏的滚动回测，并与均匀随机基线比较 | “换一批”不改变固定回测证据 |
+| 实验组合 | 带种子的可复现加权采样，支持稳健、均衡、探索风格 | 分数表示历史样本吻合度，不是中奖概率 |
+| 号码矩阵 | 展示相对评分、排名与从最新一期开始的遗漏期数 | 明示高遗漏不代表下期概率上升 |
+| 号码体检 | 和值分位、奇偶、三区、连号和历史最大重合 | 结构位置不等于更高中奖率 |
+
+数据读取遵循“站内数据库 → 在线公开历史数据 → 内置真实开奖快照”的只读降级链。内置快照来自 500 历史数据页的真实开奖记录，仅在数据库与在线数据不可用时支撑演示和回测，并在页面明确标注来源。[2]
+
 ### UI/交互
 - **响应式设计**：完整的移动端适配
 - **圆形渐变号码球**：直观的红蓝球视觉展示
@@ -55,13 +69,18 @@ lottery-analyzer/
 │   │   ├── Home.tsx             # 首页
 │   │   ├── DataEntry.tsx        # 数据录入
 │   │   ├── History.tsx          # 历史记录
-│   │   └── Analysis.tsx         # 数据分析
+│   │   ├── Analysis.tsx         # 数据分析
+│   │   └── PredictionLab.tsx    # 预测实验室
 │   └── lib/
 ├── server/
-│   ├── routers.ts               # tRPC 路由
+│   ├── routers.ts               # tRPC 根路由
+│   ├── predictionRouter.ts      # 预测实验室接口与数据降级
+│   ├── predictionEngine.ts      # 概率模型、组合生成与回测引擎
+│   ├── predictionEngine.test.ts # 预测引擎单元测试
+│   ├── data/                    # 可审计真实开奖快照
 │   ├── db.ts                    # 数据库查询
 │   ├── lotteryFetcher.ts        # 多数据源抓取
-│   └── lottery.test.ts          # 单元测试
+│   └── lottery.test.ts          # 彩票业务路由测试
 ├── drizzle/
 │   └── schema.ts                # 数据库表定义
 └── package.json
@@ -73,7 +92,9 @@ lottery-analyzer/
 pnpm install      # 安装依赖
 pnpm db:push       # 初始化数据库
 pnpm dev           # 启动开发服务器
-pnpm test          # 运行测试
+pnpm check         # TypeScript 静态检查
+pnpm test          # 运行完整测试
+pnpm build         # 生产构建验证
 ```
 
 ## 数据校验规则
@@ -84,6 +105,17 @@ pnpm test          # 运行测试
 | drawDate | YYYY-MM-DD | 合法日期 |
 | red1-red6 | 1-33 整数 | 6个互不相同，自动升序排列 |
 | blue | 1-16 整数 | 蓝球号码 |
+
+## 责任说明
+
+> 彩票开奖属于随机事件。在公平开奖机制下，每一组合法组合具有相同的理论中奖概率。本项目的模型、评分、回测与组合仅用于统计学习和娱乐体验，不构成投注建议，也不保证提高中奖率。
+
+更完整的产品、模型和验收文档见 [`docs/PREDICTION_LAB_PRODUCT_SPEC.md`](docs/PREDICTION_LAB_PRODUCT_SPEC.md) 与 [`docs/PREDICTION_LAB_QA.md`](docs/PREDICTION_LAB_QA.md)。
+
+## References
+
+[1]: https://www.zhcw.com/c/2023-08-15/837731.shtml "双色球游戏规则"
+[2]: https://datachart.500.com/ssq/history/history.shtml "双色球历史数据"
 
 ## 许可证
 

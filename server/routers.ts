@@ -5,6 +5,7 @@ import { publicProcedure, protectedProcedure, router } from "./_core/trpc";
 import { z } from "zod";
 import * as db from "./db";
 import { fetchLatestLotteryData, fetchRecentLotteryData } from "./lotteryFetcher";
+import { predictionRouter } from "./predictionRouter";
 
 /**
  * 双色球号码校验 schema
@@ -40,6 +41,7 @@ function validateRedBalls(reds: number[]): { valid: boolean; sorted: number[]; e
 
 export const appRouter = router({
   system: systemRouter,
+  prediction: predictionRouter,
   auth: router({
     me: publicProcedure.query((opts) => opts.ctx.user),
     logout: publicProcedure.mutation(({ ctx }) => {
